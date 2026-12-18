@@ -1,0 +1,122 @@
+{
+ "requests": [
+  {
+   "model": "fake",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a coding agent. You run inside a minimal framework: one loop that sends this conversation to you, executes the tools you call, and appends their results. Nothing else is decided for you. How you approach the task, how you use your context, and so on are all yours to manage. We do not restrict how you complete the task; your goal is to complete it as efficiently and accurately as possible, giving it your best effort.\n\nTool: bash.\n\nYour editable context is stored in ROOT/session/transcript.json. The framework writes it after every turn. You can edit it to remove, shorten or reorganize anything; if the file changes, your version is what gets sent next. Good context management should reduce overhead and remove irrelevant information from the context so you can stay more focused and do better work. To view an image, add it as an image_url part to ROOT/session/transcript.json; you will see it on the next turn.\n\nAfter each turn the framework appends one line with the turn number, the current context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where.\n"
+    },
+    {
+     "role": "user",
+     "content": "Create hello.txt containing hello.\n"
+    }
+   ],
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "description": "Run a bash command (bash -lc) as USER in the workdir from config.json. Returns combined stdout+stderr and the exit code; the process group is killed after timeout_s seconds (default from config.json). For a job that should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later.",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "command": {
+         "type": "string"
+        },
+        "timeout_s": {
+         "type": "integer",
+         "description": "seconds before the command is killed"
+        },
+        "description": {
+         "type": "string",
+         "description": "Required: a clear, concise description of what this command does, in active voice and in the person's language. Never use words like 'complex' or 'risk'; just describe what it does. Use plain words, not internal reasoning. Do not echo the command's text, flags or file paths: the person often reads this description without seeing the command. For simple commands (git, npm, standard CLI tools), keep it brief (about 5–10 English words, or similarly concise in the person's language): ls → 'List files in current directory'; git status → 'Show working tree status'; npm install → 'Install package dependencies'. For commands harder to parse at a glance (pipes, obscure flags, etc.), add enough context to clarify what they do: find . -name '*.tmp' -delete → 'Find and delete temporary files recursively'; git reset --hard origin/main → 'Discard all local changes and match remote main'; curl -s url | jq '.data[]' → 'Fetch JSON from URL and extract data array elements'."
+        }
+       },
+       "required": [
+        "command",
+        "description"
+       ],
+       "additionalProperties": false
+      }
+     }
+    }
+   ],
+   "stream": true,
+   "stream_options": {
+    "include_usage": true
+   }
+  },
+  {
+   "model": "fake",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are a coding agent. You run inside a minimal framework: one loop that sends this conversation to you, executes the tools you call, and appends their results. Nothing else is decided for you. How you approach the task, how you use your context, and so on are all yours to manage. We do not restrict how you complete the task; your goal is to complete it as efficiently and accurately as possible, giving it your best effort.\n\nTool: bash.\n\nYour editable context is stored in ROOT/session/transcript.json. The framework writes it after every turn. You can edit it to remove, shorten or reorganize anything; if the file changes, your version is what gets sent next. Good context management should reduce overhead and remove irrelevant information from the context so you can stay more focused and do better work. To view an image, add it as an image_url part to ROOT/session/transcript.json; you will see it on the next turn.\n\nAfter each turn the framework appends one line with the turn number, the current context size, tokens and cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task, so say what was produced and where.\n"
+    },
+    {
+     "role": "user",
+     "content": "Create hello.txt containing hello.\n"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_0_0",
+       "type": "function",
+       "function": {
+        "name": "bash",
+        "arguments": "{\"command\": \"seq 1 30000\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_0_0",
+     "content": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n44\n45\n46\n47\n48\n49\n50\n51\n52\n53\n54\n55\n56\n57\n58\n59\n60\n61\n62\n63\n64\n65\n66\n67\n68\n69\n70\n71\n72\n73\n74\n75\n76\n77\n78\n79\n80\n81\n82\n83\n84\n85\n86\n87\n88\n89\n90\n91\n92\n93\n94\n95\n96\n97\n98\n99\n100\n101\n102\n103\n104\n105\n106\n107\n108\n109\n110\n111\n112\n113\n114\n115\n116\n117\n118\n119\n120\n121\n122\n123\n124\n125\n126\n127\n128\n129\n130\n131\n132\n133\n134\n135\n136\n137\n138\n139\n140\n141\n142\n143\n144\n145\n146\n147\n148\n149\n150\n151\n152\n153\n154\n155\n156\n157\n158\n159\n160\n161\n162\n163\n164\n165\n166\n167\n168\n169\n170\n171\n172\n173\n174\n175\n176\n177\n178\n179\n180\n181\n182\n183\n184\n185\n186\n187\n188\n189\n190\n191\n192\n193\n194\n195\n196\n197\n198\n199\n200\n201\n202\n203\n204\n205\n206\n207\n208\n209\n210\n211\n212\n213\n214\n215\n216\n217\n218\n219\n220\n221\n222\n223\n224\n225\n226\n227\n228\n229\n230\n231\n232\n233\n234\n235\n236\n237\n238\n239\n240\n241\n242\n243\n244\n245\n246\n247\n248\n249\n250\n251\n252\n253\n254\n255\n256\n257\n258\n259\n260\n261\n262\n263\n264\n265\n266\n267\n268\n269\n270\n271\n272\n273\n274\n275\n276\n277\n\n…[166894 chars truncated; full output: ROOT/session/log/outputs/t001_c1.txt]…\n834\n29835\n29836\n29837\n29838\n29839\n29840\n29841\n29842\n29843\n29844\n29845\n29846\n29847\n29848\n29849\n29850\n29851\n29852\n29853\n29854\n29855\n29856\n29857\n29858\n29859\n29860\n29861\n29862\n29863\n29864\n29865\n29866\n29867\n29868\n29869\n29870\n29871\n29872\n29873\n29874\n29875\n29876\n29877\n29878\n29879\n29880\n29881\n29882\n29883\n29884\n29885\n29886\n29887\n29888\n29889\n29890\n29891\n29892\n29893\n29894\n29895\n29896\n29897\n29898\n29899\n29900\n29901\n29902\n29903\n29904\n29905\n29906\n29907\n29908\n29909\n29910\n29911\n29912\n29913\n29914\n29915\n29916\n29917\n29918\n29919\n29920\n29921\n29922\n29923\n29924\n29925\n29926\n29927\n29928\n29929\n29930\n29931\n29932\n29933\n29934\n29935\n29936\n29937\n29938\n29939\n29940\n29941\n29942\n29943\n29944\n29945\n29946\n29947\n29948\n29949\n29950\n29951\n29952\n29953\n29954\n29955\n29956\n29957\n29958\n29959\n29960\n29961\n29962\n29963\n29964\n29965\n29966\n29967\n29968\n29969\n29970\n29971\n29972\n29973\n29974\n29975\n29976\n29977\n29978\n29979\n29980\n29981\n29982\n29983\n29984\n29985\n29986\n29987\n29988\n29989\n29990\n29991\n29992\n29993\n29994\n29995\n29996\n29997\n29998\n29999\n30000\n[exit 0, 0.0s]"
+    },
+    {
+     "role": "user",
+     "content": "[harness] turn 1 | context 1,000 / 8,192 tokens | total in 1,000 (cached 800) out 30 | 0.0 min elapsed"
+    }
+   ],
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "description": "Run a bash command (bash -lc) as USER in the workdir from config.json. Returns combined stdout+stderr and the exit code; the process group is killed after timeout_s seconds (default from config.json). For a job that should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later.",
+      "parameters": {
+       "type": "object",
+       "properties": {
+        "command": {
+         "type": "string"
+        },
+        "timeout_s": {
+         "type": "integer",
+         "description": "seconds before the command is killed"
+        },
+        "description": {
+         "type": "string",
+         "description": "Required: a clear, concise description of what this command does, in active voice and in the person's language. Never use words like 'complex' or 'risk'; just describe what it does. Use plain words, not internal reasoning. Do not echo the command's text, flags or file paths: the person often reads this description without seeing the command. For simple commands (git, npm, standard CLI tools), keep it brief (about 5–10 English words, or similarly concise in the person's language): ls → 'List files in current directory'; git status → 'Show working tree status'; npm install → 'Install package dependencies'. For commands harder to parse at a glance (pipes, obscure flags, etc.), add enough context to clarify what they do: find . -name '*.tmp' -delete → 'Find and delete temporary files recursively'; git reset --hard origin/main → 'Discard all local changes and match remote main'; curl -s url | jq '.data[]' → 'Fetch JSON from URL and extract data array elements'."
+        }
+       },
+       "required": [
+        "command",
+        "description"
+       ],
+       "additionalProperties": false
+      }
+     }
+    }
+   ],
+   "stream": true,
+   "stream_options": {
+    "include_usage": true
+   }
+  }
+ ],
+ "transcript": "{\n \"items\": [\n  {\n   \"role\": \"user\",\n   \"content\": \"Create hello.txt containing hello.\\n\"\n  },\n  {\n   \"role\": \"assistant\",\n   \"content\": \"\",\n   \"tool_calls\": [\n    {\n     \"id\": \"call_0_0\",\n     \"type\": \"function\",\n     \"function\": {\n      \"name\": \"bash\",\n      \"arguments\": \"{\\\"command\\\": \\\"seq 1 30000\\\"}\"\n     }\n    }\n   ]\n  },\n  {\n   \"role\": \"tool\",\n   \"tool_call_id\": \"call_0_0\",\n   \"content\": \"1\\n2\\n3\\n4\\n5\\n6\\n7\\n8\\n9\\n10\\n11\\n12\\n13\\n14\\n15\\n16\\n17\\n18\\n19\\n20\\n21\\n22\\n23\\n24\\n25\\n26\\n27\\n28\\n29\\n30\\n31\\n32\\n33\\n34\\n35\\n36\\n37\\n38\\n39\\n40\\n41\\n42\\n43\\n44\\n45\\n46\\n47\\n48\\n49\\n50\\n51\\n52\\n53\\n54\\n55\\n56\\n57\\n58\\n59\\n60\\n61\\n62\\n63\\n64\\n65\\n66\\n67\\n68\\n69\\n70\\n71\\n72\\n73\\n74\\n75\\n76\\n77\\n78\\n79\\n80\\n81\\n82\\n83\\n84\\n85\\n86\\n87\\n88\\n89\\n90\\n91\\n92\\n93\\n94\\n95\\n96\\n97\\n98\\n99\\n100\\n101\\n102\\n103\\n104\\n105\\n106\\n107\\n108\\n109\\n110\\n111\\n112\\n113\\n114\\n115\\n116\\n117\\n118\\n119\\n120\\n121\\n122\\n123\\n124\\n125\\n126\\n127\\n128\\n129\\n130\\n131\\n132\\n133\\n134\\n135\\n136\\n137\\n138\\n139\\n140\\n141\\n142\\n143\\n144\\n145\\n146\\n147\\n148\\n149\\n150\\n151\\n152\\n153\\n154\\n155\\n156\\n157\\n158\\n159\\n160\\n161\\n162\\n163\\n164\\n165\\n166\\n167\\n168\\n169\\n170\\n171\\n172\\n173\\n174\\n175\\n176\\n177\\n178\\n179\\n180\\n181\\n182\\n183\\n184\\n185\\n186\\n187\\n188\\n189\\n190\\n191\\n192\\n193\\n194\\n195\\n196\\n197\\n198\\n199\\n200\\n201\\n202\\n203\\n204\\n205\\n206\\n207\\n208\\n209\\n210\\n211\\n212\\n213\\n214\\n215\\n216\\n217\\n218\\n219\\n220\\n221\\n222\\n223\\n224\\n225\\n226\\n227\\n228\\n229\\n230\\n231\\n232\\n233\\n234\\n235\\n236\\n237\\n238\\n239\\n240\\n241\\n242\\n243\\n244\\n245\\n246\\n247\\n248\\n249\\n250\\n251\\n252\\n253\\n254\\n255\\n256\\n257\\n258\\n259\\n260\\n261\\n262\\n263\\n264\\n265\\n266\\n267\\n268\\n269\\n270\\n271\\n272\\n273\\n274\\n275\\n276\\n277\\n\\n…[166894 chars truncated; full output: ROOT/session/log/outputs/t001_c1.txt]…\\n834\\n29835\\n29836\\n29837\\n29838\\n29839\\n29840\\n29841\\n29842\\n29843\\n29844\\n29845\\n29846\\n29847\\n29848\\n29849\\n29850\\n29851\\n29852\\n29853\\n29854\\n29855\\n29856\\n29857\\n29858\\n29859\\n29860\\n29861\\n29862\\n29863\\n29864\\n29865\\n29866\\n29867\\n29868\\n29869\\n29870\\n29871\\n29872\\n29873\\n29874\\n29875\\n29876\\n29877\\n29878\\n29879\\n29880\\n29881\\n29882\\n29883\\n29884\\n29885\\n29886\\n29887\\n29888\\n29889\\n29890\\n29891\\n29892\\n29893\\n29894\\n29895\\n29896\\n29897\\n29898\\n29899\\n29900\\n29901\\n29902\\n29903\\n29904\\n29905\\n29906\\n29907\\n29908\\n29909\\n29910\\n29911\\n29912\\n29913\\n29914\\n29915\\n29916\\n29917\\n29918\\n29919\\n29920\\n29921\\n29922\\n29923\\n29924\\n29925\\n29926\\n29927\\n29928\\n29929\\n29930\\n29931\\n29932\\n29933\\n29934\\n29935\\n29936\\n29937\\n29938\\n29939\\n29940\\n29941\\n29942\\n29943\\n29944\\n29945\\n29946\\n29947\\n29948\\n29949\\n29950\\n29951\\n29952\\n29953\\n29954\\n29955\\n29956\\n29957\\n29958\\n29959\\n29960\\n29961\\n29962\\n29963\\n29964\\n29965\\n29966\\n29967\\n29968\\n29969\\n29970\\n29971\\n29972\\n29973\\n29974\\n29975\\n29976\\n29977\\n29978\\n29979\\n29980\\n29981\\n29982\\n29983\\n29984\\n29985\\n29986\\n29987\\n29988\\n29989\\n29990\\n29991\\n29992\\n29993\\n29994\\n29995\\n29996\\n29997\\n29998\\n29999\\n30000\\n[exit 0, 0.0s]\"\n  },\n  {\n   \"role\": \"user\",\n   \"content\": \"[harness] turn 1 | context 1,000 / 8,192 tokens | total in 1,000 (cached 800) out 30 | 0.0 min elapsed\"\n  },\n  {\n   \"role\": \"assistant\",\n   \"content\": \"ok\"\n  },\n  {\n   \"role\": \"user\",\n   \"content\": \"[harness] turn 2 | context 1,001 / 8,192 tokens | total in 2,001 (cached 1,600) out 60 | 0.0 min elapsed\"\n  }\n ]\n}\n"
+}

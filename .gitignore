@@ -1,0 +1,7 @@
+/build/
+.DS_Store
+
+# secrets and local tool state
+.env
+.env.*
+.claude/

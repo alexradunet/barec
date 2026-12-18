@@ -1,0 +1,9 @@
+event: error
+data: {"error":
+data: {"message":"x"}}
+
+: comment
+id: 1
+retry: 10
+data
+

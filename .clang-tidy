@@ -1,0 +1,65 @@
+# clang-tidy for barec's own C (`make tidy`; vendor/ is not checked). Advisory: CI reports, nothing fails on it yet.
+# The groups real C projects start from, minus the checks that are noise in C or that make check already covers:
+#   reserved-identifier, cert-dcl37-c   flag every _BAREC-style guard and libc-like name
+#   easily-swappable-parameters         most C signatures, (const char *a, const char *b)
+#   macro-parentheses, branch-clone     intentional in barec's macros and its long if/else chains
+#   insecureAPI.*BufferHandling/strcpy  want Annex K memcpy_s; banned calls are make check's job
+#   cert-err33-c                        every unchecked fprintf/fputs to a terminal
+#   misc-unused-parameters              callbacks with a fixed signature
+#   misc-include-cleaner, no-recursion  C++-minded; the JSON and Markdown walkers recurse on purpose
+# and, from the first run on barec (146 findings; the 3 real bugs among them are fixed):
+#   signed-bitwise                      O_CREAT | O_WRONLY and every other POSIX flag set
+#   suspicious-string-compare           the !strcmp(a, b) idiom
+#   assignment-in-if-condition,         if (!(x = load(...))): written that way on purpose
+#     assignment-in-selection-statement, cert-exp45-c
+#   multi-level-implicit-pointer-conv.  qsort comparators; the fix it wants is a cast
+#   inc-dec-in-conditions               C++ evaluation order; C's || and && are sequence points
+#   msc30-c, msc50-cpp, predictable-rand rand() only jitters retries and backs up /dev/urandom for IDs, no secrets
+#   StatementThreshold                  counts macro expansions: curl_easy_setopt makes 56 lines 3307 statements
+#   unix.Stream                         fread after an fseek that already cleared EOF; ASan's leak check finds
+#                                       an unclosed FILE in the tests
+#   optin.performance.Padding           a few bytes in tables that exist once
+#   optin.taint.*                       every getenv("PATH") and every read reaching an allocation
+# One report is known and left: security.ArrayBound in dump_string (util.c), which assumes the UTF-8 step runs past
+# the NUL; utf8_seq never reads beyond the strnlen it is given. The check stays: it found mkdir_p("") reading past.
+# readability-function-size holds the limits AGENTS.md states; make check enforces the line limit without clang.
+Checks: >-
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  misc-*,
+  performance-*,
+  readability-function-size,
+  -bugprone-reserved-identifier,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-macro-parentheses,
+  -bugprone-branch-clone,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -clang-analyzer-security.insecureAPI.strcpy,
+  -cert-err33-c,
+  -misc-unused-parameters,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -bugprone-signed-bitwise,
+  -bugprone-suspicious-string-compare,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-assignment-in-selection-statement,
+  -cert-exp45-c,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-inc-dec-in-conditions,
+  -cert-msc30-c,
+  -cert-msc50-cpp,
+  -misc-predictable-rand,
+  -clang-analyzer-unix.Stream,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-optin.taint.*
+WarningsAsErrors: ''
+HeaderFilterRegex: 'src/.*'
+CheckOptions:
+  readability-function-size.LineThreshold: 110
+  readability-function-size.NestingThreshold: 5
+  readability-function-size.ParameterThreshold: 8
+  readability-function-size.StatementThreshold: none

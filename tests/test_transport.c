@@ -1,0 +1,316 @@
+/* The model service and the bash tool at their edges: ids, retries, limits, and what a broken server sends. */
+#include "t.h"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define ONE(srv, ...) BAREC("--api-base", fake_base(srv), "-p", __VA_ARGS__)
+
+static const char *tool_result(const cJSON *body, int i) {
+    return cJSON_GetArrayItem(t_tool_results(body), i)->valuestring;
+}
+
+TEST(tool_calls_without_an_id_get_ids_unique_across_the_transcript) {
+    fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'echo a'}, {'id': null}], ['bash', {'command': "
+                          "'echo b'}, {'id': null}]]}",
+                          "{'tool_calls': [['bash', {'command': 'echo c'}, {'id': null}]]}", "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    cJSON *items = t_transcript(t_last_session()), *ids = cJSON_CreateArray(), *answered = cJSON_CreateArray();
+    for (const cJSON *m = items->child; m; m = m->next) {
+        if (!strcmp(jstr(m, "role"), "assistant"))
+            for (const cJSON *c = cJSON_GetObjectItem(m, "tool_calls") ? cJSON_GetObjectItem(m, "tool_calls")->child
+                                                                         : NULL; c; c = c->next)
+                cJSON_AddItemToArray(ids, cJSON_CreateString(jstr(c, "id")));
+        if (!strcmp(jstr(m, "role"), "tool"))
+            cJSON_AddItemToArray(answered, cJSON_CreateString(jstr(m, "tool_call_id")));
+    }
+    REQUIRE(cJSON_GetArraySize(ids) == 3);
+    for (int i = 0; i < 3; i++) {
+        const char *id = cJSON_GetArrayItem(ids, i)->valuestring;
+        EXPECT(starts_with(id, "call_"));
+        for (int j = 0; j < i; j++) EXPECT(strcmp(id, cJSON_GetArrayItem(ids, j)->valuestring));
+    }
+    EXPECT(cJSON_Compare(ids, answered, true));
+    EXPECT(starts_with(tool_result(fake_request(srv, 2), 2), "c\n"));
+    fake_stop(srv);
+}
+
+/* ---- retries ---------------------------------------------------------------------------------------------------- */
+TEST(a_stream_that_breaks_off_after_it_started_is_retried) {
+    fake_chat *srv = FAKE("{'cut': [{'choices': [{'index': 0, 'delta': {'content': 'Half'}}]}]}",
+                          "{'content': 'whole'}");
+    t_result r = ONE(srv, "do it", "--json");
+    EXPECT_EXIT(r, 0);
+    cJSON *all = t_events(r.out, NULL), *retries = t_events(r.out, "retry");
+    EXPECT_STR_EQ(jstr(cJSON_GetArrayItem(all, cJSON_GetArraySize(all) - 1), "summary"), "whole");
+    EXPECT_INT_EQ(fake_count(srv), 2);
+    EXPECT_STR_EQ(jstr(cJSON_GetArrayItem(retries, 0), "reason"), "the connection was cut before the reply was "
+                                                                   "finished");
+    fake_stop(srv);
+}
+
+TEST(max_retries_bounds_the_attempts) {
+    t_settings("{'max_retries': 1}");
+    const char *boom = "{'error': 500, 'payload': {'error': {'message': 'boom'}}}";
+    fake_chat *srv = FAKE(boom, boom, boom, boom);
+    t_result r = ONE(srv, "do it");
+    EXPECT_EXIT(r, 1);
+    EXPECT_INT_EQ(fake_count(srv), 2);
+    EXPECT_CONTAINS(r.err, "is failing (HTTP 500)");
+    fake_stop(srv);
+}
+
+TEST(a_client_error_is_not_retried) {
+    fake_chat *srv = FAKE("{'error': 418, 'payload': {'error': {'message': 'teapot'}}}", "{'content': 'never'}");
+    t_result r = ONE(srv, "do it", "--json");
+    EXPECT_EXIT(r, 1);
+    EXPECT_INT_EQ(fake_count(srv), 1);
+    EXPECT_INT_EQ(cJSON_GetArraySize(t_events(r.out, "retry")), 0);
+    fake_stop(srv);
+}
+
+TEST(a_rate_limit_waits_as_long_as_the_server_says) {
+    fake_chat *srv = FAKE("{'error': 429, 'payload': {'error': {'message': 'slow down'}}, 'headers': {'Retry-After': "
+                          "'1'}}", "{'content': 'ok'}");
+    t_result r = ONE(srv, "do it", "--json");
+    EXPECT_EXIT(r, 0);
+    cJSON *retries = t_events(r.out, "retry");
+    EXPECT_INT_EQ(cJSON_GetArraySize(retries), 1);
+    EXPECT_INT_EQ(jnum(cJSON_GetArrayItem(retries, 0), "wait_s", -1), 1);
+    EXPECT_INT_EQ(fake_count(srv), 2);
+    fake_stop(srv);
+}
+
+TEST(a_long_retry_after_is_capped_at_a_minute) {
+    fake_chat *srv = FAKE("{'error': 503, 'payload': {'error': {'message': 'later'}}, 'headers': {'Retry-After': "
+                          "'86400'}}");
+    t_proc *p = BAREC_START(NULL, "-p", "x", "--json", "--api-base", fake_base(srv));
+    char *line = t_read_line_with(p, "\"retry\"", 30);   /* the events arrive as they happen */
+    cJSON *retry = cJSON_Parse(line);
+    EXPECT_STR_EQ(jstr(retry, "kind"), "retry");
+    EXPECT_INT_EQ(jnum(retry, "wait_s", -1), 60);
+    kill(t_pid(p), SIGINT);
+    EXPECT_EXIT(t_wait(p), 130);
+    fake_stop(srv);
+}
+
+TEST(credentials_in_the_address_are_not_shown) {
+    t_opts quick = {.timeout_s = 30};
+    t_result r = BAREC_IN(&quick, "-p", "x", "--api-base", "http://someone:hunter2@127.0.0.1:9/v1", "--model", "m");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "nothing is listening at 127.0.0.1:9 (");
+    EXPECT_LACKS(r.err, "hunter2");
+}
+
+/* ---- the bash tool ---------------------------------------------------------------------------------------------- */
+TEST(a_command_that_floods_its_output_is_killed) {
+    fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'yes', 'timeout_s': 120}]]}", "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    const char *result = tool_result(fake_request(srv, 1), 0), *last = strrchr(result, '\n');
+    EXPECT_CONTAINS(last ? last + 1 : result, "[killed after writing more than 64 MiB of output, ");
+    char *out = path_join(t_last_session(), "log/outputs/t001_c1.txt");
+    EXPECT(file_size(out) < (1LL << 30));
+    fake_stop(srv);
+}
+
+TEST(the_exit_status_is_read_even_when_the_parent_ignored_sigchld) {
+    /* an inherited SIG_IGN would make Linux reap the command itself (ECHILD); barec resets it, so every platform
+       agrees */
+    fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'exit 3'}]]}", "{'content': 'ok'}");
+    signal(SIGCHLD, SIG_IGN);
+    t_result r = BAREC("-p", "x", "--api-base", fake_base(srv));
+    signal(SIGCHLD, SIG_DFL);
+    (void)r;                                        /* its status is lost to the SIG_IGN here, as it should be */
+    EXPECT(starts_with(tool_result(fake_request(srv, 1), 0), "[exit 3, "));
+    fake_stop(srv);
+}
+
+TEST(an_unusable_output_limit_falls_back_to_the_default) {
+    static const char *const limits[] = {"-5", "0", "1e300"};
+    for (int i = 0; i < 3; i++) {
+        char *settings = fmt("{'tool_output_max_chars': %s}", limits[i]);
+        t_settings(settings);
+        fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'seq 1 30000'}]]}", "{'content': 'ok'}");
+        EXPECT_EXIT(ONE(srv, "do it"), 0);
+        size_t n = utf8_len(tool_result(fake_request(srv, 1), 0));
+        EXPECT(n > 40000 && n < 40500);
+        fake_stop(srv);
+    }
+}
+
+TEST(a_timeout_that_is_not_a_number_is_refused_and_reported) {
+    fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'true', 'timeout_s': true}], ['bash', {'command': "
+                          "'true', 'timeout_s': ' 7 '}]]}", "{'content': 'ok'}");
+    t_result r = ONE(srv, "do it", "--json");
+    EXPECT_EXIT(r, 0);
+    EXPECT_JSON_EQ(t_tool_results(fake_request(srv, 1)), "['bash: timeout_s must be a number of seconds; nothing was "
+                                                         "run', '[exit 0, 0.0s]']");
+    cJSON *results = t_events(r.out, "tool_result");
+    EXPECT_STR_EQ(jstr(cJSON_GetArrayItem(results, 0), "result"), "bash: timeout_s must be a number of seconds; "
+                                                                  "nothing was run");
+    fake_stop(srv);
+}
+
+TEST(arguments_with_text_after_the_object_are_refused) {
+    fake_chat *srv = FAKE("{'tool_calls': [['bash', '{\\\"command\\\": \\\"echo hi\\\"} trailing']]}",
+                          "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    EXPECT_JSON_EQ(t_tool_results(fake_request(srv, 1)), "['bash: arguments are not valid JSON (invalid JSON at line "
+                                                         "1 column 24 (char 23))']");
+    fake_stop(srv);
+}
+
+/* ---- numbers from the server ------------------------------------------------------------------------------------ */
+TEST(out_of_range_numbers_from_the_server_are_kept_in_range) {
+    fake_chat *srv = FAKE("{'cut': [{'choices': [{'index': 0, 'delta': {'tool_calls': [{'index': -1, 'id': 'a', "
+                          "'type': 'function', 'function': {'name': 'bash', 'arguments': '{\\\"command\\\": \\\"echo "
+                          "first\\\"}'}}]}}]}, {'choices': [{'index': 0, 'delta': {'tool_calls': [{'index': 1e300, "
+                          "'id': 'b', 'type': 'function', 'function': {'name': 'bash', 'arguments': '{\\\"command\\\": "
+                          "\\\"echo second\\\"}'}}]}}]}, {'choices': [{'index': 0, 'delta': {}, 'finish_reason': "
+                          "'tool_calls'}]}, {'choices': [], 'usage': {'prompt_tokens': 1e300, 'completion_tokens': "
+                          "-4}}, '[DONE]']}", "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    EXPECT_STR_EQ(t_tool_firsts(fake_request(srv, 1)), "first\n---\nsecond");
+    const cJSON *sent = fake_request(srv, 1);
+    const char *last = NULL;
+    for (const cJSON *m = cJSON_GetObjectItem(sent, "messages")->child; m; m = m->next)
+        if (!strcmp(jstr(m, "role"), "user")) last = jstr(m, "content");
+    EXPECT(starts_with(last, "[harness] turn 1 | context 0 / 8,192 tokens | total in 0 (cached 0) out 0 |"));
+    fake_stop(srv);
+}
+
+/* ---- HTTP ------------------------------------------------------------------------------------------------------- */
+TEST(no_expect_header_is_sent) {
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    EXPECT(!cJSON_GetObjectItem(fake_headers(srv, 0), "expect"));
+    fake_stop(srv);
+}
+
+/* Reads one request and answers it with a 100 Continue alone. */
+static void *continue_only(void *arg) {
+    int listener = *(int *)arg, conn = accept(listener, NULL, NULL);
+    if (conn < 0) return NULL;
+    sb in;
+    sb_init(&in);
+    char buf[65536];
+    while (!in.s || !strstr(in.s, "\r\n\r\n")) {
+        ssize_t n = read(conn, buf, sizeof buf);
+        if (n <= 0) break;
+        sb_add(&in, buf, (size_t)n);
+    }
+    static const char answer[] = "HTTP/1.1 100 Continue\r\n\r\n";
+    if (write(conn, answer, sizeof answer - 1) < 0) {}
+    sb_free(&in);
+    close(conn);
+    return NULL;
+}
+
+TEST(a_100_continue_alone_is_not_an_answer) {
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof addr;
+    REQUIRE(bind(listener, (struct sockaddr *)&addr, sizeof addr) == 0 && listen(listener, 4) == 0 &&
+            getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
+    pthread_t server;
+    REQUIRE(pthread_create(&server, NULL, continue_only, &listener) == 0);
+    t_settings("{'max_retries': 0, 'context_window': 8192}");
+    char *base = fmt("http://127.0.0.1:%d/v1", ntohs(addr.sin_port));
+    t_result r = BAREC("-p", "x", "--api-base", base, "--model", "m");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "could not reach the service");
+    pthread_join(server, NULL);
+    close(listener);
+}
+
+/* ---- what the model is told ------------------------------------------------------------------------------------- */
+/* The model appends an image to its transcript, as it would in the shell when the command runs: the file ends with
+   " ]" and "}", so those go and the new item takes their place. */
+static cJSON *attach(int k, const cJSON *body, void *ctx) {
+    (void)k, (void)body, (void)ctx;
+    char *d = t_last_session();
+    char *command = fmt("f=%s/transcript.json\nsed '$d' \"$f\" | sed '$d' > \"$f.new\"\nprintf ',\\n%%s\\n]}\\n' "
+                        "'{\"role\": \"user\", \"content\": [{\"type\": \"image_url\", \"image_url\": {\"url\": "
+                        "\"data:image/png;base64,AAAA\"}}]}' >> \"$f.new\"\nmv \"$f.new\" \"$f\"", d);
+    return t_bash(command);
+}
+
+TEST(a_rejected_image_is_replaced_by_a_note) {
+    /* the second call accepts the edit; the third is refused because of the image */
+    fake_chat *srv = FAKE("{}", "{'tool_calls': [['bash', {'command': 'true'}]]}",
+                          "{'error': 400, 'payload': {'error': {'message': 'invalid image data'}}}",
+                          "{'content': 'ok'}");
+    fake_on(srv, 0, attach, NULL);
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    cJSON *parts = cJSON_CreateArray();
+    for (const cJSON *m = cJSON_GetObjectItem(fake_request(srv, 3), "messages")->child; m; m = m->next)
+        if (cJSON_IsArray(cJSON_GetObjectItem(m, "content")))
+            for (const cJSON *p = cJSON_GetObjectItem(m, "content")->child; p; p = p->next)
+                cJSON_AddItemToArray(parts, cJSON_Duplicate(p, true));
+    EXPECT_JSON_EQ(parts, "[{'type': 'text', 'text': '[harness] an attached image was removed because the API "
+                          "rejected it as invalid image data'}]");
+    fake_stop(srv);
+}
+
+/* ---- reasoning -------------------------------------------------------------------------------------------------- */
+static const cJSON *first_assistant(const cJSON *messages) {
+    for (const cJSON *m = messages->child; m; m = m->next)
+        if (!strcmp(jstr(m, "role"), "assistant")) return m;
+    return NULL;
+}
+
+TEST(a_local_reasoning_model_gets_its_reasoning_back_with_its_tool_calls) {
+    fake_chat *srv = FAKE("{'reasoning': 'think', 'reasoning_details': [{'type': 'reasoning.text', 'text': 'x', "
+                          "'index': 0}], 'tool_calls': [['bash', {'command': 'true'}]]}", "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "do it", "--model", "qwen3-32b"), 0);
+    const cJSON *sent = first_assistant(cJSON_GetObjectItem(fake_request(srv, 1), "messages"));
+    EXPECT_STR_EQ(jstr(sent, "reasoning_content"), "think");
+    EXPECT(!cJSON_GetObjectItem(sent, "reasoning_details"));
+    EXPECT(!cJSON_GetObjectItem(first_assistant(t_transcript(t_last_session())), "reasoning_details"));
+    fake_stop(srv);
+}
+
+TEST(another_model_is_not_sent_its_reasoning) {
+    fake_chat *srv = FAKE("{'reasoning': 'think', 'tool_calls': [['bash', {'command': 'true'}]]}",
+                          "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    EXPECT(!cJSON_GetObjectItem(first_assistant(cJSON_GetObjectItem(fake_request(srv, 1), "messages")),
+                                "reasoning_content"));
+    EXPECT_STR_EQ(jstr(first_assistant(t_transcript(t_last_session())), "reasoning_content"), "think");
+    fake_stop(srv);
+}
+
+TEST(a_wrong_value_in_config_json_is_not_called_invalid_json) {
+    /* A rejected config.json leaves the defaults, whose api_base is localhost:8080: the proxy keeps that request on
+       the fake server, and the note is checked in the saved transcript, which has it whatever the call did. */
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    char *h = t_make_session(fake_base(srv), NULL), *cfg = path_join(h, "config.json");
+    t_write(cfg, "[1]");
+    setenv("http_proxy", fake_url(srv), 1);
+    setenv("HTTP_PROXY", fake_url(srv), 1);
+    setenv("no_proxy", "", 1);
+    setenv("NO_PROXY", "", 1);
+    t_agent_run(h, TASK);
+    char *texts = t_dump(t_transcript(h));
+    EXPECT_CONTAINS(texts, "[harness] config.json could not be used (config.json must be a JSON object); the previous "
+                           "settings stay in effect.");
+    fake_stop(srv);
+}
+
+TEST(a_reply_that_is_not_streamed_gets_ids_for_its_calls) {
+    fake_chat *srv = FAKE("{'json': {'tool_calls': [['bash', {'command': 'echo a'}, {'id': null}], ['bash', "
+                          "{'command': 'echo b'}, {'id': null}]]}}", "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    const cJSON *calls = cJSON_GetObjectItem(first_assistant(t_transcript(t_last_session())), "tool_calls");
+    REQUIRE(cJSON_GetArraySize(calls) == 2);
+    const char *a = jstr(cJSON_GetArrayItem(calls, 0), "id"), *b = jstr(cJSON_GetArrayItem(calls, 1), "id");
+    EXPECT(a && b && starts_with(a, "call_") && starts_with(b, "call_") && strcmp(a, b));
+    fake_stop(srv);
+}

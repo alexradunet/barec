@@ -1,0 +1,9 @@
+{
+ "truncate_middle": {
+  "0": "说明 abc 🙂 说明 abc 🙂 说明 abc 🙂 说明 abc 🙂 说明 abc 🙂 ",
+  "10": "说明 ab\n…[35 chars truncated]…\nbc 🙂 ",
+  "11": "说明 ab\n…[34 chars truncated]…\nabc 🙂 ",
+  "40": "说明 abc 🙂 说明 abc 🙂 说明\n…[5 chars truncated]…\n🙂 说明 abc 🙂 说明 abc 🙂 "
+ },
+ "interactive_note": "\nThis is an interactive session with a person. A reply without a tool call ends your turn and is shown to them; their next message continues the session.\n"
+}

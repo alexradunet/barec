@@ -1,0 +1,288 @@
+/* What the terminal shows, byte for byte: the marks and colors drawn only when color is on, and plain output as it
+   always was. Events go straight to render_event on a memory stream. */
+#include "t.h"
+
+#include <stdio.h>
+
+typedef struct {
+    Renderer r;
+    char *buf;
+    size_t len;
+} Screen;
+
+static void screen_open(Screen *s, bool color) {
+    s->buf = NULL;
+    s->len = 0;
+    render_init(&s->r, open_memstream(&s->buf, &s->len));
+    s->r.color = color;
+    s->r.theme = 0;                 /* 16 colors: the bytes below do not depend on $TERM */
+}
+
+static const char *screen_text(Screen *s) {
+    fflush(s->r.out);
+    return s->buf;
+}
+
+static void feed(Screen *s, const char *kind, const char *json) {
+    cJSON *data = J(json);
+    render_event(&s->r, kind, data);
+    cJSON_Delete(data);
+}
+
+static void result(Screen *s, const char *text) {
+    cJSON *data = cJSON_CreateObject();
+    cJSON_AddStringToObject(data, "result", text);
+    render_event(&s->r, "tool_result", data);
+    cJSON_Delete(data);
+}
+
+TEST(plain_output_has_no_marks) {
+    Screen s;
+    screen_open(&s, false);
+    feed(&s, "reasoning", "{'delta': 'hmm\\n'}");
+    feed(&s, "text", "{'delta': 'Looking.'}");
+    feed(&s, "tool_start", "{'name': 'bash', 'args': {'command': 'seq 8'}, 'output': '/x'}");
+    result(&s, "$ seq 8\n1\n2\n3\n4\n5\n6\n7\n8\n[exit 0, 0.0s]");
+    EXPECT_STR_EQ(screen_text(&s), "hmm\n\nLooking.\n\n$ seq 8\n  \xe2\x80\xa6 3 more lines above\n"
+                                   "  4\n  5\n  6\n  7\n  8\n  [exit 0, 0.0s]\n");
+}
+
+TEST(command_output_sits_on_a_rail) {
+    Screen s;
+    screen_open(&s, true);
+    feed(&s, "tool_start", "{'name': 'bash', 'args': {'command': 'ls'}, 'output': null}");
+    result(&s, "$ ls\na\n[exit 0, 0.0s]");
+    result(&s, "$ true\n[exit 0, 0.0s]");
+    EXPECT_STR_EQ(screen_text(&s), "\033[1;36m$\033[0m ls\n"
+                                   "\033[2;36m\xe2\x94\x8c \033[0;2ma\033[0m\n"
+                                   "\033[2;36m\xe2\x94\x94 \033[0;2m[exit 0, 0.0s]\033[0m\n"
+                                   "\033[2;36m\xe2\x80\xba \033[0;2m[exit 0, 0.0s]\033[0m\n");
+}
+
+TEST(a_diff_is_colored_and_a_list_is_not) {
+    Screen s;
+    screen_open(&s, true);
+    s.r.tools = TOOLS_FULL;
+    result(&s, "$ git diff\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n keep\n-old\n+new\n"
+               "diff --git a/y b/y\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-- gone item\n+- new item\n[exit 0, 0.0s]");
+    const char *got = screen_text(&s);
+    EXPECT_CONTAINS(got, "\033[0;1mdiff --git a/x b/x");
+    EXPECT_CONTAINS(got, "\033[0;1m--- a/x");
+    EXPECT_CONTAINS(got, "\033[0;36m@@ -1,2 +1,2 @@");
+    EXPECT_CONTAINS(got, "\033[0;2m keep");
+    EXPECT_CONTAINS(got, "\033[0;31m-old");
+    EXPECT_CONTAINS(got, "\033[0;32m+new");
+    EXPECT_CONTAINS(got, "\033[0;1m--- a/y");               /* a header again: the second file starts over */
+    EXPECT_CONTAINS(got, "\033[0;31m-- gone item");         /* in a hunk: removed, not a header */
+    EXPECT_CONTAINS(got, "\033[0;2m[exit 0, 0.0s]");
+
+    Screen list;
+    screen_open(&list, true);
+    result(&list, "$ cat notes.md\n- one\n+ two\n[exit 0, 0.0s]");
+    EXPECT_CONTAINS(screen_text(&list), "\033[0;2m- one");
+    EXPECT_CONTAINS(screen_text(&list), "\033[0;2m+ two");
+}
+
+TEST(tools_levels_choose_how_much_output_is_shown) {
+    char *many = xstrdup("$ seq 50\n");
+    for (int i = 1; i <= 50; i++) {
+        char *more = fmt("%s%d\n", many, i);
+        free(many);
+        many = more;
+    }
+    Screen brief, full;
+    screen_open(&brief, false);
+    brief.r.tools = TOOLS_BRIEF;
+    result(&brief, many);
+    EXPECT_STR_EQ(screen_text(&brief), "  \xe2\x80\xa6 50 lines of output\n");
+    screen_open(&full, false);
+    full.r.tools = TOOLS_FULL;
+    result(&full, many);
+    const char *got = screen_text(&full);
+    EXPECT_CONTAINS(got, "  1\n  2\n");
+    EXPECT_CONTAINS(got, "  20\n  \xe2\x80\xa6 10 more lines \xe2\x80\xa6\n  31\n");
+    EXPECT_CONTAINS(got, "  50\n");
+    EXPECT_LACKS(got, "  25\n");
+    free(many);
+}
+
+TEST(escapes_in_command_output_are_dropped) {
+    char *clean = strip_controls("\033[31mred\033[0m\tx\r\n\033]0;title\aok\033]8;;u\033\\y\xc2\x9b" "1m\x01");
+    EXPECT_STR_EQ(clean, "red    x\noky1m");
+    free(clean);
+    EXPECT_STR_EQ((clean = strip_controls("caf\xc3\xa9 \xe2\x94\x82")), "caf\xc3\xa9 \xe2\x94\x82");
+    free(clean);
+}
+
+TEST(thinking_has_a_mark_or_is_hidden) {
+    Screen s;
+    screen_open(&s, true);
+    feed(&s, "reasoning", "{'delta': 'one\\ntw'}");
+    feed(&s, "reasoning", "{'delta': 'o'}");
+    feed(&s, "text", "{'delta': 'Done.'}");
+    EXPECT_STR_EQ(screen_text(&s), "\033[2;36m\xe2\x94\x8a \033[0;2;3mone\033[0m\n"
+                                   "\033[2;36m\xe2\x94\x8a \033[0;2;3mtwo\033[0m\n\nDone.");
+
+    Screen hidden;
+    screen_open(&hidden, false);
+    hidden.r.show_thinking = false;
+    feed(&hidden, "reasoning", "{'delta': 'secret'}");
+    feed(&hidden, "text", "{'delta': 'Done.'}");
+    EXPECT_STR_EQ(screen_text(&hidden), "Done.");
+}
+
+TEST(the_working_row_is_erased_by_what_comes_next) {
+    Screen s;
+    screen_open(&s, true);
+    s.r.live = true;
+    s.r.show_thinking = false;
+    render_busy(&s.r, "working\xe2\x80\xa6");
+    feed(&s, "reasoning", "{'delta': 'hmm'}");
+    feed(&s, "reasoning", "{'delta': 'more'}");                 /* the same label is not drawn again */
+    feed(&s, "text", "{'delta': 'Hi'}");
+    render_close_line(&s.r);
+    EXPECT_STR_EQ(screen_text(&s), "\033[2mworking\xe2\x80\xa6\033[0m\r\033[K"
+                                   "\033[2mthinking\xe2\x80\xa6\033[0m\r\033[KHi\n");
+
+    Screen off;                                                 /* not live (a headless run): never drawn */
+    screen_open(&off, true);
+    render_busy(&off.r, "working\xe2\x80\xa6");
+    feed(&off, "tool_start", "{'name': 'bash', 'args': {'command': 'ls'}, 'output': '/x'}");
+    EXPECT_LACKS(screen_text(&off), "working");
+    EXPECT_LACKS(screen_text(&off), "running");
+}
+
+TEST(the_user_mark_is_plain_without_color) {
+    Screen plain, color;
+    screen_open(&plain, false);
+    screen_open(&color, true);
+    char *a = render_user_mark(&plain.r, true), *b = render_user_mark(&color.r, true);
+    char *c = render_user_mark(&color.r, false);
+    EXPECT_STR_EQ(a, "> ");
+    EXPECT_STR_EQ(b, "\001\033[95m\002\xe2\x96\x8c\001\033[0m\002 ");
+    EXPECT_STR_EQ(c, "\033[95m\xe2\x96\x8c\033[0m ");
+    free(a);
+    free(b);
+    free(c);
+}
+
+TEST(the_working_row_spins_and_counts_while_nothing_comes) {
+    Screen s;
+    screen_open(&s, true);
+    s.r.live = s.r.animate = true;
+    render_busy(&s.r, "working\xe2\x80\xa6");
+    sleep_s(0.3);
+    s.r.busy_since -= 75;           /* as if the model had been quiet for over a minute */
+    sleep_s(0.2);
+    feed(&s, "text", "{'delta': 'Hi'}");
+    sleep_s(0.2);                   /* nothing is drawn once the row is down */
+    render_stop(&s.r);
+    const char *got = screen_text(&s);
+    int frames = 0;
+    for (const char *p = got; (p = strstr(p, " working\xe2\x80\xa6")); p++) frames++;
+    EXPECT(frames >= 3);
+    EXPECT_CONTAINS(got, "\r\033[2m\xe2\xa0");                  /* a braille frame starts each redraw */
+    EXPECT_CONTAINS(got, " working\xe2\x80\xa6 1m 15s\033[0m\033[K");
+    EXPECT_LACKS(got, " working\xe2\x80\xa6\033[0m\033[K\r\033[2m\xe2\xa0\x8b working\xe2\x80\xa6 0s");
+    EXPECT(ends_with(got, "\r\033[KHi"));
+}
+
+TEST(one_blank_line_separates_blocks) {
+    Screen s;
+    screen_open(&s, false);
+    fputs("> fix it\n", s.r.out);  /* the line the person typed, as readline leaves it */
+    render_shown(&s.r);
+    s.r.block = BLOCK_USER;
+    feed(&s, "text", "{'delta': '\\n\\nLet me'}");               /* the model's own leading blank lines go */
+    feed(&s, "text", "{'delta': ' look.\\n\\n'}");                /* and its trailing one is not doubled */
+    feed(&s, "tool_start", "{'name': 'bash', 'args': {'command': 'ls'}, 'output': '/x'}");
+    result(&s, "$ ls\na\n[exit 0, 0.0s]");
+    feed(&s, "tool_start", "{'name': 'bash', 'args': {'command': 'true'}, 'output': '/x'}");
+    result(&s, "$ true\n[exit 0, 0.0s]");
+    feed(&s, "text", "{'delta': 'Done.'}");
+    render_pad(&s.r);
+    render_pad(&s.r);                                               /* one blank line, however often asked */
+    EXPECT_STR_EQ(screen_text(&s), "> fix it\n\nLet me look.\n\n$ ls\n  a\n  [exit 0, 0.0s]\n\n$ true\n"
+                                   "  [exit 0, 0.0s]\n\nDone.\n\n");
+}
+
+TEST(the_working_row_starts_where_the_next_block_will) {
+    Screen s;
+    screen_open(&s, true);
+    s.r.live = true;
+    fputs("x\n", s.r.out);
+    render_shown(&s.r);
+    s.r.block = BLOCK_USER;
+    render_busy(&s.r, "working\xe2\x80\xa6");
+    feed(&s, "text", "{'delta': 'Hi'}");
+    EXPECT_STR_EQ(screen_text(&s), "x\n\n\033[2mworking\xe2\x80\xa6\033[0m\r\033[KHi");
+}
+
+/* ---- Markdown -------------------------------------------------------------------------------------------------- */
+static char *md_plain(const char *text) {
+    MdLook look = {false, "36", "2;36", 40};
+    return markdown_render(text, strlen(text), &look);
+}
+
+TEST(markdown_marks_give_way_to_structure) {
+    EXPECT_STR_EQ(md_plain("# Title\n\nSome **bold**, *it*, `code` and [a link](https://x.y).\n"),
+                  "Title\n\nSome bold, it, `code` and a link (https://x.y).\n");
+    EXPECT_STR_EQ(md_plain("- one\n- two\n  - nested\n- [x] done\n\nafter\n"),
+                  "\xe2\x80\xa2 one\n\xe2\x80\xa2 two\n  \xe2\x80\xa2 nested\n"
+                  "\xe2\x80\xa2 \xe2\x98\x91 done\n\nafter\n");
+    EXPECT_STR_EQ(md_plain("3. three\n\n4. four\n   more\n"), "3. three\n\n4. four\n   more\n");
+    EXPECT_STR_EQ(md_plain("> quoted\n> on\n"), "\xe2\x94\x82 quoted\n\xe2\x94\x82 on\n");
+    EXPECT_STR_EQ(md_plain("```sh\nls\n\n  cd x\n```\n"), "\xe2\x96\x8e ls\n\xe2\x96\x8e \n\xe2\x96\x8e   cd x\n");
+    EXPECT_STR_EQ(md_plain("| a | n |\n|---|--:|\n| long | 5 |\n"),
+                  "a    \xe2\x94\x82 n\n\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\xbc"
+                  "\xe2\x94\x80\xe2\x94\x80\nlong \xe2\x94\x82 5\n");
+    EXPECT_STR_EQ(md_plain("Tom &amp; Jerry &#x2713; <b>raw</b> see https://x.y\n"),
+                  "Tom & Jerry \xe2\x9c\x93 <b>raw</b> see https://x.y\n");
+    EXPECT_STR_EQ(md_plain(""), "");
+}
+
+TEST(markdown_styles_with_color) {
+    MdLook look = {true, "36", "2;36", 40};
+    const char *text = "## Head\n\n**b** *i* `c` ~~s~~\n\n- item\n";
+    char *got = markdown_render(text, strlen(text), &look);
+    EXPECT_CONTAINS(got, "\033[0;1;36mHead\033[0m\n");
+    EXPECT_CONTAINS(got, "\033[0;1mb\033[0m");
+    EXPECT_CONTAINS(got, "\033[0;3mi\033[0m");
+    EXPECT_CONTAINS(got, "\033[0;36mc\033[0m");
+    EXPECT_CONTAINS(got, "\033[0;9ms\033[0m");
+    EXPECT_CONTAINS(got, "\033[0;36m\xe2\x80\xa2 \033[0mitem\n");
+    EXPECT_LACKS(got, "`");
+    free(got);
+}
+
+TEST(a_markdown_reply_is_drawn_a_block_at_a_time) {
+    Screen s;
+    screen_open(&s, false);
+    s.r.markdown = true;
+    feed(&s, "text", "{'delta': '# Ti'}");
+    feed(&s, "text", "{'delta': 'tle\\n\\n'}");
+    EXPECT_STR_EQ(screen_text(&s) ? screen_text(&s) : "", "");     /* the heading might go on: held */
+    feed(&s, "text", "{'delta': 'Some **bo'}");
+    EXPECT_STR_EQ(screen_text(&s), "Title\n");
+    feed(&s, "text", "{'delta': 'ld** text\\n\\n```\\na\\n\\nb'}");
+    EXPECT_STR_EQ(screen_text(&s), "Title\n\nSome bold text\n");    /* a blank line in a code block ends nothing */
+    feed(&s, "text", "{'delta': '\\n```\\n\\n  indented\\n\\nEnd'}");
+    feed(&s, "tool_start", "{'name': 'bash', 'args': {'command': 'ls'}, 'output': null}");
+    EXPECT_STR_EQ(screen_text(&s), "Title\n\nSome bold text\n\n\xe2\x96\x8e a\n\xe2\x96\x8e \n\xe2\x96\x8e b\n\n"
+                                   "indented\n\nEnd\n\n$ ls\n");
+    EXPECT(s.r.said);
+}
+
+TEST(held_markdown_is_drawn_when_the_turn_ends) {
+    Screen s;
+    screen_open(&s, false);
+    s.r.markdown = true;
+    feed(&s, "text", "{'delta': '1. a\\n2. *b*'}");
+    render_close_line(&s.r);
+    EXPECT_STR_EQ(screen_text(&s), "1. a\n2. b\n");
+    feed(&s, "reasoning", "{'delta': 'hmm'}");                     /* thinking is never Markdown */
+    feed(&s, "text", "{'delta': 'x'}");
+    feed(&s, "reasoning", "{'delta': '**y**'}");
+    render_close_line(&s.r);
+    EXPECT_STR_EQ(screen_text(&s), "1. a\n2. b\n\nhmm\n\nx\n\n**y**\n");
+}

@@ -1,0 +1,18 @@
+<context>
+<environment>
+cwd: @@TMP@@/repo
+os: @@OS@@
+shell: bash (commands run in bash -lc)
+date: @@DATE@@
+git repository: @@TMP@@/repo
+</environment>
+<user_instructions path="@@TMP@@/barec-home/AGENTS.md">
+Always answer briefly.
+</user_instructions>
+<skills>
+Instructions the person keeps for particular kinds of task, one file each. Read a file when your task matches its description.
+- context: Keep transcript.json small by folding finished turns into one running summary that you rewrite as you go. Use when the status line shows the context past about half the window, after finishing a part of the task, or before reading something large. (@@TMP@@/barec-home/builtin-skills/context/SKILL.md)
+- notes: Keep notes (@@TMP@@/barec-home/skills/notes/SKILL.md)
+</skills>
+</context>
+

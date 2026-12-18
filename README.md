@@ -1,0 +1,137 @@
+# barec
+
+**A coding agent for local models: one small C program that gives the model a shell and gets out of the way.**
+
+barec runs one loop against a local OpenAI-compatible server (llama.cpp's `llama-server`, Ollama, LM Studio). The model
+gets one `bash` tool, a transcript it can edit, and a status line. Everything else is left to the model, or to you and
+your shell. barec is meant to be small, readable and composable: a Unix tool, not a platform.
+
+> Alpha. **barec has no sandbox:** the model's commands run with your permissions and nothing asks first. Use a
+> container or VM for code you do not trust ([how](docs/container.md)), and read the
+> [security model](docs/security.md).
+
+## Lineage
+
+barec is not a fork of Freehand. It is its own project, built on two ideas:
+
+- From [Freehand](https://github.com/microsoft/FreeHand) and its paper,
+  [The Bitter Lesson Comes to Agent Harnesses](https://arxiv.org/abs/2612.02442): the agent loop. Give the model a
+  shell, its own memory and a meter, and let it decide everything else.
+- From [hax](https://github.com/OleksandrChekhovskyi/hax): the way the program grows. Extend it with files,
+  subprocesses and scripts, never with a framework inside the binary.
+
+barec started from a C rewrite of Freehand and has gone its own way since then. It keeps Freehand's system prompt and
+tool description word for word, because that is the design the paper measured. Freehand's MIT notice is in
+[LICENSE](LICENSE). barec is not affiliated with or endorsed by Microsoft.
+
+## The idea
+
+| Decision | Typical harness | barec |
+|---|---|---|
+| How to approach the task | rules and workflows in a long system prompt | [about 200 words](prompt.md), no rules |
+| What tools to use | dozens of purpose-built tools | one `bash` tool |
+| How long a command runs | fixed timeouts | the model sets each timeout and can detach jobs |
+| What stays in context | automatic compaction | the model edits its own transcript |
+
+What is left out, and the Unix pattern that covers each need, is in [docs/philosophy.md](docs/philosophy.md). There
+are no plugins, MCP, hooks, plan mode, permission prompts or TUI. Dependencies are libc, libcurl, readline and the
+vendored cJSON and md4c.
+
+## Install
+
+You need a C compiler, GNU make (`gmake` on the BSDs), and the libcurl and readline headers. Linux, macOS and the BSDs are supported.
+
+```sh
+sudo apt-get install build-essential libcurl4-openssl-dev libreadline-dev   # Debian, Ubuntu
+sudo dnf install gcc make libcurl-devel readline-devel                       # Fedora
+xcode-select --install && brew install readline                              # macOS
+```
+
+```sh
+make && make install PREFIX=~/.local
+```
+
+Or use `install.sh`, which builds from source and installs into `~/.local/bin`. Set `PREFIX` to choose another place.
+
+## Use
+
+Start a model server with tool calling and a context window of at least 128k tokens:
+
+```sh
+llama-server -m Qwen3-32B-Q4_K_M.gguf --jinja -c 131072 --port 8080
+```
+
+Ollama does not report its window, so start it with `OLLAMA_CONTEXT_LENGTH=131072` and set `context_window` in
+`config.json`.
+
+```sh
+barec                              # interactive session in this directory
+barec -c                           # continue the last session here
+barec -p "fix the failing test"    # headless: activity on stderr, the final answer on stdout
+barec --json -p "..." > run.jsonl  # headless, its events as JSON lines (kept only where you redirect them)
+barec -c --model NAME --effort high   # go on in the last session with another model and effort
+barec models                       # the models the server lists
+```
+
+To see that the server works, run one small task in an empty folder:
+`cd "$(mktemp -d)" && barec -p "run pwd with bash, then say what it printed" --json`.
+
+The exit status says how a headless run ended (0 done, 1 error, 2 stopped at a limit such as a full context), so orchestration is a shell script:
+
+```sh
+barec -p "fix the failing tests"
+until make test; do
+    barec -c -p "the tests still fail; keep going" || [ $? -eq 2 ] || exit 1
+done
+```
+
+Your files live in `${XDG_CONFIG_HOME:-~/.config}/barec`: `config.json` (your default model, effort and server),
+`AGENTS.md` and `skills/`. Sessions live in `${XDG_STATE_HOME:-~/.local/state}/barec`; a session is open in one barec
+at a time, and keeps what the next request needs rather than a history of the run
+([docs/sessions.md](docs/sessions.md)). Every command, flag and setting is in [docs/usage.md](docs/usage.md) and
+[docs/config.md](docs/config.md).
+
+## Models
+
+The Freehand paper measured the loop with hosted frontier models. With them it beat the first-party harnesses. With
+weaker models, the first-party harnesses did better. barec leaves every decision to the model, so it pays off only when
+the model decides well. Use the largest model you can run with a long context and reliable tool calling. barec itself
+has not been benchmarked.
+
+## Security
+
+- Commands run as you, with your files, network, credentials and environment.
+- Repository content is untrusted. `AGENTS.md` and project skills load only in folders you have trusted.
+- No telemetry. barec talks only to the model server you configure.
+
+See [docs/security.md](docs/security.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Development
+
+```sh
+make          # build/barec, no warnings allowed
+make test     # the C tests drive the binary against a fake model server
+make san      # the same tests against an ASan/UBSan build
+```
+
+The rules for a change are in [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Citation
+
+The agent loop is the work of the Freehand authors:
+
+```bibtex
+@article{zeng2026freehand,
+  title  = {Freehand: The Bitter Lesson Comes to Agent Harnesses},
+  author = {Zeng, Zezi and Zhao, Yuke and Tian, Muzhao and Yang, Yifan and Dai, Qi and Liu, Bei and Qiu, Kai
+            and Luo, Zhaoxin and Li, Ji and Fu, Rao and Castro, Carlos and Fu, Shengyu and Zhuang, Bohan
+            and Zhu, Jihua and Luo, Chong},
+  journal = {arXiv preprint arXiv:2612.02442},
+  year   = {2026}
+}
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Microsoft, Codex, Claude Code and
+the other names here are trademarks of their owners. They are used only to give credit and for comparison.

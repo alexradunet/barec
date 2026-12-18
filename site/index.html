@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>barec: a coding agent for local models, in one small C program</title>
+<meta name="description" content="barec gives a local model one bash tool, a transcript it can edit and a status line, and gets out of the way. About 7,000 lines of C. No plugins, no MCP, no framework.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%232b46c7'/%3E%3Crect x='4' y='3' width='3' height='10' fill='%23f6f3ec'/%3E%3C/svg%3E">
+<style>
+/* One file, no JavaScript, no web fonts, no build step: the page follows the program it describes. */
+:root {
+  color-scheme: light;
+  --paper: #f6f3ec;
+  --paper-raised: #fbf9f4;
+  --ink: #1e1c18;
+  --ink-dim: #6a6457;
+  --rule: #ddd6c6;
+  --barec: #2b46c7;
+  --barec-soft: #e3e6f6;
+  --code-bg: #ece7da;
+  --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, "Iowan Old Style", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+
+  /* The terminal keeps barec's own 256-color palette (src/render.c) in either scheme. */
+  --term-bg: #121416;
+  --term-fg: #e4e2dc;
+  --term-dim: #7d7f80;
+  --term-user: #d7875f;    /* 173 */
+  --term-chrome: #00afaf;  /* 37 */
+  --term-rail: #5f8787;    /* 66 */
+  --term-add: #00af00;     /* 34 */
+  --term-del: #d70000;     /* 160 */
+  --term-prompt: #8fb573;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #15140f;
+    --paper-raised: #1c1b15;
+    --ink: #e9e4d6;
+    --ink-dim: #9b9482;
+    --rule: #34312a;
+    --barec: #93a6ff;
+    --barec-soft: #23284a;
+    --code-bg: #24221b;
+    --term-bg: #0b0c0d;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 18px/1.6 var(--serif);
+}
+.col { max-width: 44rem; margin: 0 auto; padding: 0 1.5rem; }
+.wide { max-width: 58rem; margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--barec); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+code, pre, kbd, .mono { font-family: var(--mono); font-size: 0.84em; }
+:not(pre) > code { white-space: nowrap; background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+p { margin: 0 0 1em; }
+strong { font-weight: 700; }
+::selection { background: var(--barec); color: var(--paper); }
+
+/* ---- top bar ---- */
+nav.top {
+  font: 14px/1 var(--mono);
+  border-bottom: 1px solid var(--rule);
+}
+nav.top .wide { display: flex; gap: 1.4rem; align-items: center; height: 3rem; overflow-x: auto; white-space: nowrap; }
+nav.top a { color: var(--ink-dim); text-decoration: none; }
+nav.top a:hover { color: var(--barec); }
+nav.top .name { color: var(--ink); font-weight: 700; margin-right: auto; }
+
+/* ---- hero ---- */
+header.hero { padding: 4.5rem 0 2.5rem; }
+.wordmark {
+  font: 700 clamp(3.6rem, 11vw, 6.4rem)/1 var(--mono);
+  letter-spacing: -0.04em;
+  margin: 0 0 1.4rem;
+}
+.wordmark .cursor {
+  display: inline-block; width: 0.5em; height: 0.82em; margin-left: 0.08em;
+  background: var(--barec); vertical-align: -0.04em;
+  animation: blink 1.1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .wordmark .cursor { animation: none; } }
+.lede { font-size: 1.5rem; line-height: 1.4; margin: 0 0 1.2rem; max-width: 36rem; }
+.sub { color: var(--ink-dim); max-width: 38rem; }
+
+.stats {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 0;
+  border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule);
+  margin: 2.4rem 0 0;
+}
+.stats div { padding: 1.1rem 0.9rem 1rem 0; }
+.stats div + div { padding-left: 0.9rem; border-left: 1px solid var(--rule); }
+.stats b { display: block; font: 700 2rem/1.1 var(--mono); letter-spacing: -0.02em; }
+.stats span { display: block; color: var(--ink-dim); font-size: 0.82rem; line-height: 1.35; margin-top: 0.35rem; }
+@media (max-width: 640px) {
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .stats div:nth-child(3) { padding-left: 0; border-left: 0; }
+  .stats div:nth-child(n+3) { border-top: 1px solid var(--rule); }
+}
+
+.warn {
+  margin: 1.6rem 0 0; padding: 0.8rem 1rem;
+  border-left: 3px solid var(--term-user);
+  background: var(--paper-raised);
+  font-size: 0.92rem; color: var(--ink-dim);
+}
+.warn strong { color: var(--ink); }
+
+/* ---- sections ---- */
+section { padding: 3.5rem 0 1rem; }
+h2 {
+  font: 700 1.7rem/1.2 var(--serif);
+  margin: 0 0 1.2rem;
+}
+h2 .no {
+  display: block;
+  font: 500 0.8rem/1 var(--mono);
+  color: var(--barec);
+  letter-spacing: 0.08em; text-transform: uppercase;
+  margin-bottom: 0.7rem;
+}
+h3 { font: 700 1.1rem/1.3 var(--serif); margin: 2rem 0 0.6rem; }
+.dim { color: var(--ink-dim); }
+.note { font-size: 0.9rem; color: var(--ink-dim); }
+hr.section { border: 0; border-top: 1px solid var(--rule); margin: 0; }
+
+/* ---- the terminal ---- */
+.term {
+  background: var(--term-bg); color: var(--term-fg);
+  border-radius: 6px;
+  margin: 1.6rem 0 2rem;
+  box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 12px 32px rgba(30,28,24,.18);
+  overflow: hidden;
+}
+.term .bar {
+  font: 12px/1 var(--mono); color: var(--term-dim);
+  padding: 0.6rem 0.9rem; border-bottom: 1px solid #23262a;
+  display: flex; justify-content: space-between;
+}
+.term pre {
+  margin: 0; padding: 1rem 1.1rem 1.2rem;
+  font: 14px/1.5 var(--mono);
+  overflow-x: auto; white-space: pre;
+}
+.t-user { color: var(--term-user); }
+.t-chrome { color: var(--term-chrome); font-weight: 700; }
+.t-rail { color: var(--term-rail); }
+.t-dim { color: var(--term-dim); }
+.t-think { color: var(--term-dim); font-style: italic; }
+.t-add { color: var(--term-add); }
+.t-del { color: var(--term-del); }
+.t-prompt { color: var(--term-prompt); }
+.t-code { color: var(--term-chrome); }
+.t-b { font-weight: 700; color: #fff; }
+.t-caret { background: var(--term-fg); color: var(--term-bg); }
+
+/* plain code blocks on paper */
+pre.code {
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 0.9rem 1rem;
+  font: 14px/1.55 var(--mono);
+  overflow-x: auto;
+  margin: 0.8rem 0 1.4rem;
+}
+pre.code .c { color: var(--ink-dim); }
+pre.code .k { color: var(--barec); }
+
+/* ---- the loop ---- */
+.loop {
+  font: 14px/1.45 var(--mono);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule); border-radius: 4px;
+  padding: 1.2rem 1.2rem; overflow-x: auto; margin: 1.4rem 0;
+}
+.loop .a { color: var(--barec); font-weight: 700; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; margin: 1.6rem 0 1.4rem; }
+.three div { border-top: 2px solid var(--ink); padding-top: 0.7rem; font-size: 0.95rem; }
+.three b { display: block; font-family: var(--mono); font-size: 0.85rem; margin-bottom: 0.35rem; }
+@media (max-width: 720px) { .three { grid-template-columns: 1fr; } }
+
+.prompt-text {
+  border: 1px solid var(--rule); border-radius: 4px;
+  background: var(--paper-raised);
+  padding: 1.2rem 1.4rem 0.4rem;
+  font-size: 0.95rem;
+  position: relative; margin: 1.4rem 0 0.6rem;
+}
+.prompt-text::before {
+  content: "prompt.md · 202 words · the whole system prompt";
+  position: absolute; top: -0.65rem; left: 1rem;
+  background: var(--paper); padding: 0 0.5rem;
+  font: 12px/1.2 var(--mono); color: var(--ink-dim);
+}
+.prompt-text code { background: var(--barec-soft); }
+
+/* ---- tables ---- */
+table { border-collapse: collapse; width: 100%; margin: 1rem 0 1.6rem; font-size: 0.93rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.8rem 0.55rem 0; border-bottom: 1px solid var(--rule); }
+th { font: 600 12px/1.3 var(--mono); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.06em; }
+td:first-child { white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+
+/* ---- source map ---- */
+.src { font: 14px/1.4 var(--mono); margin: 1.4rem 0 2rem; }
+.src .row { display: grid; grid-template-columns: 7.5rem 3.6rem 1fr; gap: 0.8rem; align-items: baseline; padding: 0.32rem 0; border-bottom: 1px dotted var(--rule); }
+.src .f { font-weight: 700; }
+.src .n { text-align: right; color: var(--ink-dim); }
+.src .what { font-family: var(--serif); font-size: 15px; }
+.src .bar { display: block; height: 4px; background: var(--barec); opacity: 0.75; margin-top: 0.3rem; border-radius: 2px; }
+.src .grp { font: 600 12px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-dim); padding: 1.1rem 0 0.4rem; }
+@media (max-width: 560px) { .src .row { grid-template-columns: 6.2rem 3rem 1fr; gap: 0.5rem; } }
+
+.tree { font: 14px/1.55 var(--mono); background: var(--paper-raised); border: 1px solid var(--rule); border-radius: 4px; padding: 1rem 1.2rem; overflow-x: auto; }
+.tree .c { color: var(--ink-dim); }
+
+/* ---- the ladder ---- */
+ol.ladder { list-style: none; padding: 0; margin: 1.6rem 0; counter-reset: rung; }
+ol.ladder > li {
+  counter-increment: rung;
+  position: relative;
+  padding: 0 0 1.6rem 3.2rem;
+  border-left: 2px solid var(--rule);
+  margin-left: 0.9rem;
+}
+ol.ladder > li:last-child { border-left-color: transparent; padding-bottom: 0.4rem; }
+ol.ladder > li::before {
+  content: counter(rung);
+  position: absolute; left: -0.95rem; top: 0;
+  width: 1.8rem; height: 1.8rem; border-radius: 50%;
+  background: var(--paper); border: 2px solid var(--barec); color: var(--barec);
+  font: 700 0.85rem/1.6rem var(--mono); text-align: center;
+}
+ol.ladder > li.last::before { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+ol.ladder h3 { margin: 0 0 0.4rem; }
+ol.ladder pre.code { margin-bottom: 0.4rem; }
+
+.bar-q { counter-reset: q; list-style: none; padding: 0; margin: 1rem 0 1.4rem; }
+.bar-q li { counter-increment: q; padding: 0.5rem 0 0.5rem 2.2rem; position: relative; border-bottom: 1px solid var(--rule); }
+.bar-q li::before { content: counter(q) "."; position: absolute; left: 0; font: 700 0.9rem/1.9 var(--mono); color: var(--barec); }
+
+/* ---- left out ---- */
+.out { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2rem; margin: 1.2rem 0 1.4rem; }
+.out div { padding: 0.75rem 0; border-bottom: 1px solid var(--rule); font-size: 0.95rem; }
+.out s { text-decoration-color: var(--term-user); text-decoration-thickness: 2px; font-family: var(--mono); font-size: 0.85rem; color: var(--ink-dim); display: block; }
+@media (max-width: 640px) { .out { grid-template-columns: 1fr; } }
+
+/* ---- footer ---- */
+footer { margin-top: 4rem; border-top: 1px solid var(--rule); padding: 1.6rem 0 3rem; font: 13px/1.7 var(--mono); color: var(--ink-dim); }
+footer a { color: var(--ink-dim); }
+footer .wide { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; justify-content: space-between; }
+</style>
+</head>
+<body>
+
+<nav class="top">
+  <div class="wide">
+    <a class="name" href="#">barec</a>
+    <a href="#what">what</a>
+    <a href="#how">how</a>
+    <a href="#architecture">architecture</a>
+    <a href="#extend">extend</a>
+    <a href="#install">install</a>
+    <a href="https://github.com/alexradunet/barec">github</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="col">
+    <h1 class="wordmark">barec<span class="cursor" aria-hidden="true"></span></h1>
+    <p class="lede">A coding agent for local models. One small C program that gives the model a shell and gets out of the way.</p>
+    <p class="sub">barec runs one loop against the model server on your machine (llama.cpp, Ollama, LM Studio). The model
+      gets one <code>bash</code> tool, a transcript it can edit, and a status line. Everything else is left to the model,
+      or to you and your shell. It is a Unix tool, not a platform.</p>
+
+    <div class="stats">
+      <div><b>~7k</b><span>lines of C, the whole program</span></div>
+      <div><b>1</b><span>tool: <code>bash</code></span></div>
+      <div><b>202</b><span>words of system prompt, no rules</span></div>
+      <div><b>0</b><span>plugins, MCP, hooks or frameworks</span></div>
+    </div>
+
+    <p class="warn"><strong>Alpha. barec has no sandbox.</strong> The model's commands run with your permissions and
+      nothing asks first. Run it in a <a href="https://github.com/alexradunet/barec/blob/main/docs/container.md">container or VM</a>
+      for code you do not trust.</p>
+  </div>
+</header>
+
+<hr class="section">
+
+<!-- 1 ---------------------------------------------------------------------------------------------------------- -->
+<section id="what">
+  <div class="col">
+    <h2><span class="no">1 · What it does</span>You ask. The model works in a shell until it is done.</h2>
+    <p>Start <code>barec</code> in a project and type a task. The model reads, runs and edits whatever it needs through
+      <code>bash</code>, and you watch each command and the end of its output scroll by in your own terminal. When it
+      replies without calling a tool, the turn is over. There is no full-screen interface: your scrollback, your
+      search and your copy and paste work as usual.</p>
+  </div>
+  <div class="col">
+    <div class="term" role="img" aria-label="An interactive barec session fixing a failing test">
+      <div class="bar"><span>~/src/tally</span><span>an interactive session</span></div>
+<pre><span class="t-prompt">~/src/tally $</span> barec
+<span class="t-user">▌</span> the parser test fails on an empty file; find out why and fix it
+
+<span class="t-dim">┊</span> <span class="t-think">Run the failing test first, then read the parser around the error.</span>
+
+<span class="t-chrome">$</span> make test T=parser
+<span class="t-rail">┌ </span><span class="t-dim">… 12 more lines above</span>
+<span class="t-rail">│ </span>ok   lexer_unicode
+<span class="t-rail">│ </span>ok   parser_nested
+<span class="t-rail">│ </span>test_parser.c:41: parse_file("empty.txt") returned NULL
+<span class="t-rail">│ </span>FAIL parser_empty_file
+<span class="t-rail">│ </span>1 of 38 tests failed
+<span class="t-rail">└ </span>[exit 2, 1.4s]
+
+<span class="t-chrome">$</span> sed -i '30s/return NULL/return doc_empty()/' src/parser.c &amp;&amp; git diff
+<span class="t-rail">┌ </span>@@ -28,5 +28,5 @@ Doc *parse_file(const char *path) {
+<span class="t-rail">│ </span>     size_t n = read_all(f, &amp;buf);
+<span class="t-rail">│ </span><span class="t-del">-    if (n == 0) return NULL;</span>
+<span class="t-rail">│ </span><span class="t-add">+    if (n == 0) return doc_empty();</span>
+<span class="t-rail">└ </span>[exit 0, 0.0s]
+
+<span class="t-chrome">$</span> make test
+<span class="t-rail">┌ </span><span class="t-dim">… 35 more lines above</span>
+<span class="t-rail">│ </span>ok   writer_escape
+<span class="t-rail">│ </span>ok   parser_nested
+<span class="t-rail">│ </span>ok   parser_empty_file
+<span class="t-rail">│ </span>38 of 38 tests passed
+<span class="t-rail">└ </span>[exit 0, 3.2s]
+
+An empty file read zero bytes, and <span class="t-code">parse_file</span> returned <span class="t-b">NULL</span>,
+which the caller treats as an error. It now returns an empty document.
+All 38 tests pass.
+
+<span class="t-user">▌</span> <span class="t-caret"> </span></pre>
+    </div>
+    <p>The same loop runs without a person. <code>barec -p</code> prints the final answer on stdout and its activity on
+      stderr, and the exit status says how the run ended. <code>--json</code> streams every event as one JSON object
+      per line.</p>
+<pre class="code">barec -p "fix the failing test"      <span class="c"># the answer on stdout</span>
+git diff | barec -p - &gt; review.md    <span class="c"># the task from stdin</span>
+barec -p "..." --json | jq .kind     <span class="c"># every event, one per line</span>
+barec -c                             <span class="c"># continue the last session here</span></pre>
+  </div>
+</section>
+
+<!-- 2 ---------------------------------------------------------------------------------------------------------- -->
+<section id="how">
+  <div class="col">
+    <h2><span class="no">2 · How it works</span>One loop, and the model decides the rest.</h2>
+    <p>Most harnesses decide on the model's behalf: how to plan, which of dozens of tools to call, when to summarize the
+      context, how long a command may run. barec makes none of those decisions. It follows the agent loop from
+      <a href="https://arxiv.org/abs/2612.02442">Freehand</a>: give the model a shell, its own memory and a meter,
+      and let it decide everything else.</p>
+
+<pre class="loop" aria-label="The agent loop">
+ you ── task ──▶ <span class="a">transcript.json</span> ─────▶ <span class="a">model server</span>
+                      ▲              POST /chat/completions
+                      │                     │
+       the result and │                     │ a reply: text,
+        a status line │                     │ or a bash call
+                      │                     ▼
+                      └───────────── <span class="a">bash -lc "…"</span>
+                                     in your folder, as you
+
+ A reply with no tool call ends the turn.
+ An edit to transcript.json is what gets sent next.
+</pre>
+
+    <div class="three">
+      <div><b>a shell</b>One tool: <code>bash</code>. The model sets each command's timeout and can detach long jobs.
+        Full output goes to a file; the model gets it cut in the middle, with the file's path.</div>
+      <div><b>its own memory</b>The conversation is <code>transcript.json</code>, and the model may edit it. If the
+        file changes, its version is what is sent next. That is the whole of context management.</div>
+      <div><b>a meter</b>After every turn, one line: the turn, the context used, the tokens so far and the time.
+        The model knows where it stands and chooses what to do about it.</div>
+    </div>
+
+    <p>That is all the model is given. Here is everything it is told before your task:</p>
+
+    <div class="prompt-text">
+      <p>You are a coding agent. You run inside a minimal framework: one loop that sends this conversation to you,
+        executes the tools you call, and appends their results. Nothing else is decided for you. How you approach the
+        task, how you use your context, and so on are all yours to manage. We do not restrict how you complete the task;
+        your goal is to complete it as efficiently and accurately as possible, giving it your best effort.</p>
+      <p>Tool: bash.</p>
+      <p>Your editable context is stored in <code>{transcript_path}</code>. The framework writes it after every turn. You
+        can edit it to remove, shorten or reorganize anything; if the file changes, your version is what gets sent next.
+        Good context management should reduce overhead and remove irrelevant information from the context so you can
+        stay more focused and do better work. To view an image, add it as <code>{image_part}</code> to
+        <code>{transcript_path}</code>; you will see it on the next turn.</p>
+      <p>After each turn the framework appends one line with the turn number, the current context size, tokens and
+        cost so far, and elapsed time. When the task is done, reply without calling a tool: that reply ends the task,
+        so say what was produced and where.</p>
+    </div>
+    <p class="note">The first message adds the environment (folder, OS, shell, date, git root), your
+      <code>AGENTS.md</code> files and one line per skill. The status line the model sees after each turn looks like
+      this:</p>
+<pre class="code">[harness] turn 4 | context 18,204 / 131,072 tokens
+  | total in 74,031 (cached 60,112) out 2,140 | 1.3 min elapsed</pre>
+
+    <h3>Left out on purpose</h3>
+    <p>What other agents build in, barec leaves out. Each need already has a tool that handles it well.</p>
+    <div class="out">
+      <div><s>automatic compaction</s>The model edits its own transcript. When the context is full, the run stops and
+        says so (exit 2).</div>
+      <div><s>/undo, checkpoints</s><code>git</code>. Put “commit before large changes” in <code>AGENTS.md</code>.</div>
+      <div><s>MCP</s>A capability is a command-line program, plus a skill that says when to use it.</div>
+      <div><s>hooks</s>To watch a run: <code>--json</code>. To steer one: a script around <code>barec -p</code>.</div>
+      <div><s>permission prompts</s>The operating system is the boundary: a container or a VM.</div>
+      <div><s>custom slash commands</s>A prompt is a file. <code>@</code>-mention it; Tab completes the path.</div>
+      <div><s>plan mode, todos, sub-agents</s>The model can plan, keep lists and start <code>barec -p</code> itself.</div>
+      <div><s>a TUI</s>A readline prompt that scrolls, <code>$EDITOR</code> for the transcript, your shell for
+        your commands.</div>
+    </div>
+    <p class="note">Why each is left out is written down in
+      <a href="https://github.com/alexradunet/barec/blob/main/docs/philosophy.md">docs/philosophy.md</a>, so “why
+      doesn't barec have X?” always has an answer.</p>
+  </div>
+</section>
+
+<!-- 3 ---------------------------------------------------------------------------------------------------------- -->
+<section id="architecture">
+  <div class="col">
+    <h2><span class="no">3 · Architecture</span>Small enough to read in an afternoon.</h2>
+    <p>Fourteen C files and one header. Every declaration is in <code>src/barec.h</code>. Both front ends, the
+      interactive prompt and the headless run, drive the same three calls: <code>agent_open</code>,
+      <code>agent_submit</code> and <code>agent_free</code>. Everything the terminal or the JSON stream shows goes
+      through one observer, <code>agent_observe</code>.</p>
+
+    <div class="src" role="table" aria-label="Source files by size">
+      <div class="grp">the loop and its one tool</div>
+      <div class="row"><span class="f">agent.c</span><span class="n">1046</span><span class="what">The loop: call the model, run its calls, append the status line, save, repeat.<span class="bar" style="width:100%"></span></span></div>
+      <div class="row"><span class="f">bash.c</span><span class="n">229</span><span class="what">The tool: <code>bash -lc</code> in its own process group, output to a file, killed when its time is up.<span class="bar" style="width:22%"></span></span></div>
+      <div class="row"><span class="f">prompt.md</span><span class="n">7</span><span class="what">The system prompt, compiled into the binary byte for byte.<span class="bar" style="width:1%"></span></span></div>
+
+      <div class="grp">talking to the model</div>
+      <div class="row"><span class="f">chat.c</span><span class="n">597</span><span class="what">OpenAI-compatible Chat Completions, the only model service.<span class="bar" style="width:57%"></span></span></div>
+      <div class="row"><span class="f">http.c</span><span class="n">166</span><span class="what">One blocking libcurl transfer that a signal or an idle limit can cut.<span class="bar" style="width:16%"></span></span></div>
+      <div class="row"><span class="f">sse.c</span><span class="n">75</span><span class="what">Server-sent events, however the bytes arrive.<span class="bar" style="width:7%"></span></span></div>
+
+      <div class="grp">state on disk</div>
+      <div class="row"><span class="f">session.c</span><span class="n">830</span><span class="what">Sessions, the lock, crash recovery, trust, skills, the first message's context.<span class="bar" style="width:79%"></span></span></div>
+      <div class="row"><span class="f">config.c</span><span class="n">321</span><span class="what">The settings table (a new setting is one row), XDG folders.<span class="bar" style="width:31%"></span></span></div>
+
+      <div class="grp">the terminal</div>
+      <div class="row"><span class="f">repl.c</span><span class="n">572</span><span class="what">The interactive session: a readline prompt in a terminal that scrolls.<span class="bar" style="width:55%"></span></span></div>
+      <div class="row"><span class="f">render.c</span><span class="n">527</span><span class="what">Replies as they stream, each command with the end of its output.<span class="bar" style="width:50%"></span></span></div>
+      <div class="row"><span class="f">markdown.c</span><span class="n">508</span><span class="what">A reply's Markdown drawn for the terminal (parsed by md4c).<span class="bar" style="width:49%"></span></span></div>
+
+      <div class="grp">the rest</div>
+      <div class="row"><span class="f">util.c</span><span class="n">897</span><span class="what">Strings, files, hashes, JSON, subprocesses.<span class="bar" style="width:86%"></span></span></div>
+      <div class="row"><span class="f">main.c, cli.c</span><span class="n">569</span><span class="what">Flags and the subcommands: <code>models</code>, <code>skills</code>, <code>sessions</code>, <code>fold</code>.<span class="bar" style="width:54%"></span></span></div>
+      <div class="row"><span class="f">text.c</span><span class="n">170</span><span class="what">Shared wording for errors and text.<span class="bar" style="width:16%"></span></span></div>
+    </div>
+
+    <h3>One turn, step by step</h3>
+    <ol>
+      <li>Your message is appended to the transcript, and the transcript is saved.</li>
+      <li><code>chat.c</code> streams a request to <code>&lt;api_base&gt;/chat/completions</code> with the
+        <code>bash</code> tool, retrying a failed call a few times.</li>
+      <li>The reply and its tool calls are saved <em>before</em> any command runs, so a crash never loses what was
+        decided or runs a command twice.</li>
+      <li><code>bash.c</code> runs each call. Its full output goes to <code>log/outputs/</code>, and the model gets it
+        back with <code>[exit N, 1.2s]</code>.</li>
+      <li>The status line is appended and the transcript is saved. If a save fails, the turn stops: nothing is sent or
+        run on top of state that was not kept.</li>
+      <li>If the model's reply had no tool call, the turn is done. If not, go back to step 2.</li>
+    </ol>
+
+    <h3>Everything on disk</h3>
+    <p>Two folders, both plain files you can read, edit, <code>grep</code> and back up.</p>
+<pre class="tree">~/.config/barec/             <span class="c"># what you write</span>
+├── config.json             <span class="c"># server, model, effort, trust</span>
+├── AGENTS.md               <span class="c"># instructions for every session</span>
+└── skills/NAME/SKILL.md    <span class="c"># your skills</span>
+
+~/.local/state/barec/sessions/
+└── 20261218-142210-a1b2c3/ <span class="c"># what barec writes, per session</span>
+    ├── config.json         <span class="c"># the settings it runs with</span>
+    ├── transcript.json     <span class="c"># what the model is sent</span>
+    ├── state.json          <span class="c"># counters, status, a hash</span>
+    ├── lock                <span class="c"># one barec per session</span>
+    └── log/outputs/        <span class="c"># every command's full output</span></pre>
+    <p class="note">barec keeps what the next request needs, not a history of the run. To keep a record, redirect
+      <code>--json</code>. Details are in <a href="https://github.com/alexradunet/barec/blob/main/docs/sessions.md">docs/sessions.md</a>.</p>
+
+    <h3>Dependencies</h3>
+    <p>libc, libcurl and readline, plus two vendored files: cJSON and md4c. It builds with
+      <code>-std=c11 -Wall -Wextra -Werror</code> on Linux, macOS and the BSDs. The tests are C too. They drive the real
+      binary against a fake model server and never call a real API.</p>
+  </div>
+</section>
+
+<!-- 4 ---------------------------------------------------------------------------------------------------------- -->
+<section id="extend">
+  <div class="col">
+    <h2><span class="no">4 · Extend it</span>Shape it with files and scripts, not plugins.</h2>
+    <p>Taken from <a href="https://github.com/OleksandrChekhovskyi/hax">hax</a>: the program grows from the outside.
+      Making barec do what you need rarely means writing C. Go down this list and stop at the first step that works.</p>
+
+    <ol class="ladder">
+      <li>
+        <h3>Just ask</h3>
+        <p>The model has a shell. It can install a tool, write a script, keep notes in a file or start another
+          <code>barec -p</code>. Many “missing features” are one sentence in your message.</p>
+      </li>
+      <li>
+        <h3>Write it in <code>AGENTS.md</code></h3>
+        <p>Project conventions go in an <code>AGENTS.md</code> at the repository root or in any folder below it. The
+          model reads it at the start of every session. Your own instructions for every project go in
+          <code>~/.config/barec/AGENTS.md</code>.</p>
+<pre class="code"><span class="c"># AGENTS.md</span>
+Build with `make`; run one test with `make test T=name`.
+Commit before large changes, so `git restore` can undo them.
+Run `clang-format -i` on every C file you edit.</pre>
+      </li>
+      <li>
+        <h3>Add a skill</h3>
+        <p>A skill is a folder with a <code>SKILL.md</code> file (the
+          <a href="https://agentskills.io">Agent Skills</a> format). The model is told only its name, description and
+          path, and reads the rest when a task needs it. Put a command-line program and a skill side by side, and you
+          have what MCP is meant to provide, in a form you can also use yourself.</p>
+<pre class="code"><span class="c"># .barec/skills/release/SKILL.md   (or ~/.config/barec/skills/…)</span>
+---
+name: release
+description: Cut a release: bump the version, tag, build, publish.
+---
+1. Bump BAREC_VERSION in src/barec.h …</pre>
+      </li>
+      <li>
+        <h3>Keep a prompt in a file</h3>
+        <p>A request you make often is a file in the repository. <code>@</code>-mention it and add what is different
+          this time. barec sends the path as you typed it, and the model opens the file itself.</p>
+<pre class="code"><span class="t-user">▌</span> @docs/prompts/review.md, only the parser</pre>
+      </li>
+      <li>
+        <h3>Set it in <code>config.json</code></h3>
+        <p>Set the server, the model, the effort and timeouts. <code>request_extra</code> adds any field to every
+          request as it is, so a server option needs no new code in barec.</p>
+<pre class="code">{
+  "api_base": "http://localhost:11434/v1",
+  "model": "qwen3-coder",
+  "context_window": 131072,
+  "request_extra": { "temperature": 0.6 }
+}</pre>
+      </li>
+      <li>
+        <h3>Script around it</h3>
+        <p>Workflows, hooks, CI and orchestration are shell scripts. You can read them, version them and test them like
+          any other program. The exit status means 0 done, 1 error, 2 stopped at a limit.</p>
+<pre class="code"><span class="k">barec</span> -p "fix the failing tests"
+<span class="k">until</span> make test; <span class="k">do</span>
+    barec -c -p "still failing; keep going" || [ $? -eq 2 ] || exit 1
+<span class="k">done</span></pre>
+      </li>
+      <li class="last">
+        <h3>Only then, change the C</h3>
+        <p>A feature goes into the binary only if it passes all four questions. It is then built as a feature, never as
+          a framework for features.</p>
+        <ul class="bar-q">
+          <li>Can the model decide it itself, given a shell and its transcript?</li>
+          <li>Can an <code>AGENTS.md</code> line or a skill cover it?</li>
+          <li>Can a script around <code>barec -p</code> cover it?</li>
+          <li>Would it be used routinely, not configured once and forgotten?</li>
+        </ul>
+        <p>A fork is welcome too. The code is meant to be read: one header, comments that say why, lines of at most
+          120 columns, and a test for every change in behaviour (<code>make test</code> takes about 15 seconds).</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- 5 ---------------------------------------------------------------------------------------------------------- -->
+<section id="install">
+  <div class="col">
+    <h2><span class="no">5 · Install and run</span>Build it, point it at a model, go.</h2>
+    <p>You need a C compiler, GNU make and the libcurl and readline headers. It runs on Linux, macOS and the BSDs.</p>
+<pre class="code"><span class="c"># Debian, Ubuntu</span>
+sudo apt-get install build-essential libcurl4-openssl-dev libreadline-dev
+<span class="c"># Fedora</span>
+sudo dnf install gcc make libcurl-devel readline-devel
+<span class="c"># macOS</span>
+xcode-select --install &amp;&amp; brew install readline
+
+<span class="c"># then barec itself</span>
+git clone https://github.com/alexradunet/barec &amp;&amp; cd barec
+make &amp;&amp; make install PREFIX=~/.local</pre>
+    <p>Start a model server with tool calling and a context window of at least 128k tokens. Then run
+      <code>barec</code> in your project:</p>
+<pre class="code">llama-server -m Qwen3-32B-Q4_K_M.gguf --jinja -c 131072 --port 8080
+cd your/project &amp;&amp; barec</pre>
+    <p class="note">For Ollama, use <code>--api-base http://localhost:11434/v1</code> and start it with
+      <code>OLLAMA_CONTEXT_LENGTH=131072</code>. LM Studio's server is at <code>http://localhost:1234/v1</code>. If
+      your server needs a key, put it in an environment variable and name it with <code>--api-key-env</code>. barec has
+      no telemetry and talks only to the server you configure.</p>
+
+    <h3>A word on models</h3>
+    <p>barec leaves every decision to the model, so it does well only when the model decides well. The Freehand paper
+      found this loop beat first-party harnesses with frontier models. With weaker models, the harnesses that decide
+      more did better. Use the largest model you can run that has a long context and reliable tool calling.</p>
+
+    <h3>Read on</h3>
+    <div class="table-wrap">
+    <table>
+      <tr><th>document</th><th>what it covers</th></tr>
+      <tr><td><a href="https://github.com/alexradunet/barec/blob/main/docs/usage.md">usage.md</a></td><td>every command, key, slash command and exit status</td></tr>
+      <tr><td><a href="https://github.com/alexradunet/barec/blob/main/docs/config.md">config.md</a></td><td>every setting and its default</td></tr>
+      <tr><td><a href="https://github.com/alexradunet/barec/blob/main/docs/sessions.md">sessions.md</a></td><td>the files on disk, locking and crash recovery</td></tr>
+      <tr><td><a href="https://github.com/alexradunet/barec/blob/main/docs/philosophy.md">philosophy.md</a></td><td>what barec leaves out, and why</td></tr>
+      <tr><td><a href="https://github.com/alexradunet/barec/blob/main/docs/security.md">security.md</a></td><td>the security model, and <a href="https://github.com/alexradunet/barec/blob/main/docs/container.md">container.md</a> for isolation</td></tr>
+    </table>
+    </div>
+
+    <h3>Lineage</h3>
+    <p>barec takes two ideas from earlier work. The agent loop, and the system prompt and tool description word for
+      word, come from <a href="https://github.com/microsoft/FreeHand">Freehand</a> and its paper,
+      <a href="https://arxiv.org/abs/2612.02442"><em>The Bitter Lesson Comes to Agent Harnesses</em></a>. The way the
+      program grows from the outside, and the palette of its terminal output, come from
+      <a href="https://github.com/OleksandrChekhovskyi/hax">hax</a>. barec is not a fork of either, and it is not
+      affiliated with or endorsed by Microsoft.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wide">
+    <span>barec · MIT license · <a href="https://github.com/alexradunet/barec">github.com/alexradunet/barec</a></span>
+    <span>this page: one HTML file, no JavaScript, no web fonts</span>
+  </div>
+</footer>
+
+</body>
+</html>

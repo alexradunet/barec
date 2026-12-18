@@ -1,0 +1,132 @@
+# Configuration
+
+barec follows the XDG layout. What you write lives in the config folder, `${XDG_CONFIG_HOME:-~/.config}/barec/`; what
+barec writes lives in the state folder, `${XDG_STATE_HOME:-~/.local/state}/barec/`. The folders barec creates are
+readable by your account only (mode 0700). Nothing is read from `~/.freehand`.
+
+| Path | Contents |
+|---|---|
+| config `config.json` | your settings: the defaults of new sessions, trusted folders |
+| config `AGENTS.md` | your own instructions, given to the model at the start of every session |
+| config `skills/` | your skills (see [Skills](usage.md#skills)) |
+| state `sessions/` | one directory per session |
+| state `builtin-skills/` | the skills built into the binary, rewritten when they differ from its copy |
+
+If `BAREC_HOME` is set, all of the above lives directly in that one folder instead (`$BAREC_HOME/config.json`,
+`$BAREC_HOME/sessions/`, ...) and the XDG variables are ignored. The tests, containers and benchmark runs use it.
+
+## `config.json`
+
+One JSON object. Every key is optional; a key barec does not know is ignored. barec writes one key itself:
+`projects`, your answers to the question about trusting a folder. Everything else is yours to write: to change your
+default model or effort, edit `model` or `reasoning_effort` here.
+
+A file that is not valid JSON (or not an object) stops barec at startup, with the line and column of a syntax
+error. It is never replaced by defaults and never written over.
+
+### The defaults of new sessions
+
+These keys are copied into a new session's own `config.json` when it is created (see below), with their defaults for
+the ones you leave out; changing them later does not change sessions that exist. `--model`, `--api-base` and `--api-key-env` override the first three for one
+session.
+
+- `model` (default: the first model the server lists, else `local`): the `model` field of every request.
+- `api_base` (default `http://localhost:8080/v1`): the OpenAI-compatible server, with `/v1`; requests go to
+  `<api_base>/chat/completions`.
+- `api_key_env` (default `null`): the name of the environment variable whose value is sent as
+  `Authorization: Bearer`; `null` sends no key.
+- `context_window` (default: what llama.cpp's `/props` reports, else `null`): the model's window in tokens. It is
+  shown in the status lines and in the message of a turn that no longer fits; apart from the default of
+  `tool_output_max_chars` (below), nothing else depends on it. barec is meant for a window of at least 128k
+  (131,072) tokens: start the server with one (llama.cpp `-c 131072`; Ollama `OLLAMA_CONTEXT_LENGTH=131072` or `num_ctx`, as its
+  default is small); a new interactive session says so when the known window is smaller.
+- `reasoning_effort` (default `null`, nothing is sent): sent as the top-level `reasoning_effort` field of every
+  request. Values: `none`, `low`, `medium`, `high`, or whatever else the server knows (`xhigh`, `max`); barec does not
+  check them, and an HTTP 400 that mentions effort ends the turn with the server's message. `--effort LEVEL` sets it
+  for a new session (saved in its config.json), or, not saved, for one run of a resumed one: a `-c` or `--resume`
+  run, and in an interactive session also the sessions `/resume` and `/fork` switch to. To change it for a session
+  you are in, leave and resume it with `--effort`, or edit the session's config.json. `request_extra` overrides it,
+  and is where a `chat_template_kwargs` for a template that
+  wants `enable_thinking` belongs. What upstream says, checked 2026-12-18: Ollama
+  (https://docs.ollama.com/api/openai-compatibility) takes `reasoning_effort` on `/v1/chat/completions`, with the
+  model's own levels (`/api/show`) and `none` meaning no thinking (gpt-oss cannot turn it off); `think` is documented
+  only for `/v1/responses`. llama.cpp (tools/server/README.md, https://github.com/ggml-org/llama.cpp) takes
+  `reasoning_effort` per request: `none` disables thinking, other values go to the chat template. Both take the same field. Not verified: the llama.cpp release that added it; older builds ignore it.
+- `max_output_tokens` (default `null`, none sent): sent as `max_tokens`.
+- `request_extra` (default none): an object of extra fields for every request body, such as
+  `{"temperature": 0.6}`; they win over barec's own.
+- `send_reasoning` (`auto`, `true` or `false`; default `auto`): send the model's earlier reasoning
+  (`reasoning_content`) back with its tool calls. `auto` does it for model names that expect it (the DeepSeek,
+  Kimi K2, GLM, MiniMax M2, Qwen 3 and QwQ families).
+- `bash_timeout_s` (default `120`): seconds a command runs when the model does not give `timeout_s`.
+- `tool_output_max_chars` (default `40000`): how much of a command's output the model gets, cut in the middle. When
+  you do not set it and the context window is known and smaller than 40,000 tokens, a new session gets the window's
+  size in characters instead (about a quarter of the window), so that one command cannot fill a small window; the
+  value is stored in the session's `config.json` and stays when it is resumed. With a window of 40,000 tokens or more,
+  including the recommended 128k, nothing changes. A value you set always wins.
+- `max_retries` (0–100, default `5`): how many times a failed request is tried again (below).
+- `stream_idle_timeout_ms` (default `300000`): how long a response may send nothing before it counts as broken off.
+
+The model is asked of the server (`GET <api_base>/models`, the first `data[].id`) and the window of llama.cpp
+(`GET <root>/props`, `default_generation_settings.n_ctx`) once, when a session is created, each with a two-second
+limit, and only when the setting is not there.
+
+### Other keys
+
+- `projects` (`{"<path>": "trusted" | "untrusted"}`): your answers to "Do you trust the files in this folder?",
+  that is whether its `AGENTS.md`, and project skills are used.
+
+### Retries and recovery
+
+A request that got no answer, a reply that broke off or could not be read, HTTP 429 and HTTP 5xx are tried again up
+to `max_retries` times, waiting 0.5 s, then twice as long each time (±10% jitter); a server's `Retry-After` in
+seconds is used as the wait instead. No wait is longer than 60 seconds. Every other answer ends the turn at once,
+and so do authentication, model-not-found and context-length errors whatever their status. A server on this machine
+(`localhost`, `127.*`, `::1`) that refuses the connection is not tried again: the turn ends with a message saying to
+start it, since waiting does not start a server.
+
+A response that ends without text or tool calls is asked for again, up to three times in a row. A response the
+server cut off at its output limit gets another call. When the server rejects earlier reasoning items, barec
+removes them from the transcript and tries again.
+
+### Commands and trust
+
+barec has no sandbox: commands run with your account's permissions. See the [security model](security.md) and
+[Trust and permissions](usage.md#trust-and-permissions).
+
+A command gets barec's environment without the variable `api_key_env` names. To keep other variables from the
+model's commands, start barec without them (`env -u NAME barec`); that is the shell's job, not a setting.
+
+## A session's own `config.json`
+
+Each session directory has a `config.json` with the settings it runs with, written when it is created from the
+defaults above, your config.json and the command line. It is read when the session is opened (started, resumed); edit it between runs to change one session only. Besides the
+keys above it takes the following; they are not read from your config.json, so change them in the session's file.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `workdir` | the folder the session started in | where commands run |
+| `max_turns` | `1000` headless, else `null` | model calls per run or per message, not per session; `null`: no cap |
+| `status_line` | `true` | append the status line (turn, context, tokens, time) to the transcript each step |
+| `stream` | `true` | `false` asks for one JSON response per request instead of a stream |
+| `project_instructions` | the folder's trust at the start | whether the project's `AGENTS.md` and skills count |
+
+## Environment variables
+
+| Variable | Meaning |
+|---|---|
+| `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | where the config and state folders are, when they are absolute paths |
+| `BAREC_HOME` | one folder for config and state together, instead of the two XDG folders |
+| the variable named by `api_key_env` | the server's API key |
+| `VISUAL`, `EDITOR` | the editor `/edit` opens (`vi` without either) |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | read by libcurl |
+| `NO_COLOR` | no colours in the terminal output |
+
+For `install.sh`: `PREFIX` (default `~/.local`), `BAREC_REPO` and `BAREC_REF` (what to download when it is
+not run from a checkout) and `MAKE`.
+
+## There is no project configuration
+
+A repository cannot change barec's settings: a file in it could point requests (and your key) at another
+server. What a repository can give the model is instructions (`AGENTS.md`), skills,
+and only in a folder you trust.

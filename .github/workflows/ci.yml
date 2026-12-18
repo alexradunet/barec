@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Install libcurl and readline headers (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libreadline-dev
+      - name: Install GNU readline (macOS; libcurl comes with the SDK)
+        if: runner.os == 'macOS'
+        run: brew install readline
+      - run: make
+      - run: ./build/barec --version
+      - run: make test
+
+  quality:
+    name: Lint and sanitizers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libreadline-dev
+      - name: Source rules (banned functions, line length)
+        run: make check
+      - name: Tests against the address and undefined-behaviour sanitizer build
+        run: make san
+
+  fuzz:
+    name: Fuzz the parsers (libFuzzer)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libreadline-dev clang-18 libclang-rt-18-dev
+      - name: Each target for two minutes, from fuzz/corpus
+        run: make fuzz FUZZ_CC=clang-18 FUZZ_SECONDS=120
+      - name: Keep the inputs that crashed
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fuzz-crashes
+          path: build/fuzz/crash-*
+          if-no-files-found: ignore
+
+  tidy:
+    name: clang-tidy (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Reports without blocking a merge until the checks in .clang-tidy have proved their worth on barec.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libreadline-dev clang-tidy-18
+      - run: make tidy TIDY=clang-tidy-18

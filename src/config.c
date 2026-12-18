@@ -1,0 +1,321 @@
+/* barec's folders, the person's settings, and what is asked of a local server about itself. */
+#include "barec.h"
+
+#include <fcntl.h>
+#include <pwd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+/* $BAREC_HOME keeps everything in one folder (tests, a portable install). Otherwise the XDG variable, if it is an
+   absolute path as the specification requires, else the default under the account's home. */
+static char *barec_dir(const char *xdg_var, const char *fallback) {
+    const char *named = getenv("BAREC_HOME"), *xdg = getenv(xdg_var);
+    if (named && *named) return xstrdup(named);
+    if (xdg && *xdg == '/') return path_join(xdg, "barec");
+    const char *home = getenv("HOME");
+    struct passwd *pw = home && *home ? NULL : getpwuid(getuid());
+    char *base = path_join(home && *home ? home : pw ? pw->pw_dir : "/", fallback), *out = path_join(base, "barec");
+    free(base);
+    return out;
+}
+
+/* What the person writes and keeps: config.json, AGENTS.md, skills/. Not created until something is saved. */
+char *config_dir(void) {
+    return barec_dir("XDG_CONFIG_HOME", ".config");
+}
+
+/* What the program writes: sessions. Sessions under it are written with the default umask: the directory keeps other
+   accounts out. */
+char *state_dir(void) {
+    char *path = barec_dir("XDG_STATE_HOME", ".local/state");
+    struct stat st;
+    if (stat(path, &st) != 0) mkdir_p(path, 0700);
+    else if (st.st_mode & 077) chmod(path, 0700);
+    return path;
+}
+
+char *sessions_dir(void) {
+    char *home = state_dir(), *out = path_join(home, "sessions");
+    free(home);
+    return out;
+}
+
+static char *settings_path(void) {
+    char *home = config_dir(), *out = path_join(home, "config.json");
+    free(home);
+    return out;
+}
+
+cJSON *read_settings(char **error) {
+    char *path = settings_path();
+    cJSON *data = NULL;
+    if (!path_exists(path)) {
+        data = cJSON_CreateObject();
+    } else {
+        char *text = read_file(path, NULL);
+        if (!text) {
+            if (error) *error = fmt("%s cannot be read.", path);
+        } else if (!(data = cJSON_Parse(text))) {
+            size_t line, col, chars;
+            json_locate(text, cJSON_GetErrorPtr(), &line, &col, &chars);
+            if (error)
+                *error = fmt("%s is not valid JSON (line %zu, column %zu). Fix it, or move the file away to start "
+                             "from the defaults.", path, line, col);
+        } else if (!cJSON_IsObject(data)) {
+            cJSON_Delete(data);
+            data = NULL;
+            if (error)
+                *error = fmt("%s must hold a JSON object ({...}). Fix it, or move the file away to start from the "
+                             "defaults.", path);
+        }
+        free(text);
+    }
+    free(path);
+    return data;
+}
+
+cJSON *load_settings(void) {
+    char *error = NULL;
+    cJSON *data = read_settings(&error);
+    free(error);
+    return data ? data : cJSON_CreateObject();
+}
+
+/* A read-modify-write of config.json under its lock, so two barec processes saving at once both keep their change. */
+static int edit_settings(void (*edit)(cJSON *data, void *arg), void *arg, char **error) {
+    char *home = config_dir(), *lock = path_join(home, "config.lock"), *path = settings_path();
+    mkdir_p(home, 0700);
+    int fd = open(lock, O_CREAT | O_RDWR, 0600), rc = -1;
+    if (fd >= 0) flock(fd, LOCK_EX);
+    cJSON *data = read_settings(error);          /* never written over a file that could not be read */
+    if (data) {
+        edit(data, arg);
+        rc = json_save(path, data, JF_INDENT);
+        if (rc != 0 && error) *error = fmt("%s could not be written.", path);
+        cJSON_Delete(data);
+    }
+    if (fd >= 0) {
+        flock(fd, LOCK_UN);
+        close(fd);
+    }
+    free(home);
+    free(lock);
+    free(path);
+    return rc;
+}
+
+typedef struct {
+    const char *key;
+    cJSON *value;
+} Change;
+
+static void put_setting(cJSON *data, void *arg) {
+    Change *c = arg;
+    jset(data, c->key, c->value);
+    c->value = NULL;
+}
+
+int save_setting(const char *key, cJSON *value, char **error) {
+    Change c = {key, value};
+    int rc = edit_settings(put_setting, &c, error);
+    cJSON_Delete(c.value);                       /* still ours when the file could not be read */
+    return rc;
+}
+
+/* THE settings table. A setting is one row here and nothing else: default_config, the keys a person's config.json may
+   set for new sessions, the command-line flags and the flags a resumed session ignores are all derived from it.
+   def is the default as text (NULL: null); workdir's is replaced by the folder barec runs in. */
+const Setting SETTINGS[] = {
+    /* key                          type     default                     user   flag             fixed */
+    {"model",                       ST_STR,  "local",                    true,  "--model",       false},
+    {"api_base",                    ST_STR,  "http://localhost:8080/v1", true,  "--api-base",    true},
+    {"api_key_env",                 ST_STR,  NULL,                       true,  "--api-key-env", true},
+    {"stream",                      ST_BOOL, "true",                     false, NULL,            false},
+    {"max_output_tokens",           ST_NUM,  NULL,                       true,  NULL,            false},
+    {"workdir",                     ST_STR,  ".",                        false, NULL,            false},
+    {"bash_timeout_s",              ST_NUM,  "120",                      true,  NULL,            false},
+    {"tool_output_max_chars",       ST_NUM,  "40000",                    true,  NULL,            false},
+    {"status_line",                 ST_BOOL, "true",                     false, NULL,            false},
+    {"max_turns",                   ST_NUM,  "1000",                     false, NULL,            false},
+    {"context_window",              ST_NUM,  NULL,                       true,  NULL,            false},
+    {"reasoning_effort",            ST_STR,  NULL,                       true,  "--effort",      false},
+    {"send_reasoning",              ST_ANY,  "auto",                     true,  NULL,            false},
+    {"request_extra",               ST_ANY,  NULL,                       true,  NULL,            false},
+    {"max_retries",                 ST_NUM,  "5",                        true,  NULL,            false},
+    {"stream_idle_timeout_ms",      ST_NUM,  "300000",                   true,  NULL,            false},
+    {NULL, ST_ANY, NULL, false, NULL, false},
+};
+
+cJSON *setting_default(const Setting *s) {
+    if (!s->def) return cJSON_CreateNull();
+    if (s->type == ST_BOOL) return cJSON_CreateBool(!strcmp(s->def, "true"));
+    if (s->type == ST_NUM) return cJSON_CreateNumber(strtod(s->def, NULL));
+    return cJSON_CreateString(s->def);
+}
+
+const Setting *setting_for_flag(const char *flag) {
+    for (const Setting *s = SETTINGS; s->key; s++)
+        if (s->flag && !strcmp(s->flag, flag)) return s;
+    return NULL;
+}
+
+cJSON *default_config(void) {
+    cJSON *c = cJSON_CreateObject();
+    char cwd[4096];
+    for (const Setting *s = SETTINGS; s->key; s++) {
+        bool here = !strcmp(s->key, "workdir");
+        cJSON_AddItemToObject(c, s->key, here ? cJSON_CreateString(getcwd(cwd, sizeof cwd) ? cwd : ".")
+                                              : setting_default(s));
+    }
+    return c;
+}
+
+/* The flag at argv[*i], if it is one of the settings' flags, into overrides together with its value (an empty value
+   leaves the setting alone). 0: not such a flag; 1: taken, *i is on the value; -1: the value is missing. */
+int take_flag(cJSON *overrides, int argc, char **argv, int *i) {
+    const Setting *s = setting_for_flag(argv[*i]);
+    if (!s) return 0;
+    if (*i + 1 >= argc) return -1;
+    const char *value = argv[++*i];
+    if (*value) jset_str(overrides, s->key, value);
+    return 1;
+}
+
+/* A resumed session keeps the API it started with: take those flags' settings out of the overrides and return the
+   flags that were given. */
+void drop_fixed_overrides(cJSON *overrides, strlist *flags) {
+    for (const Setting *s = SETTINGS; s->key; s++) {
+        if (!s->fixed || !jobj(overrides, s->key)) continue;
+        sl_add(flags, s->flag);
+        cJSON_DeleteItemFromObjectCaseSensitive(overrides, s->key);
+    }
+}
+
+/* A repository's own .git/config can name a command (core.fsmonitor) that git would run in a folder nobody has
+   looked at yet. */
+char *git_root(const char *cwd) {
+    char *argv[] = {"git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel", NULL};
+    run_opts opts = {.cwd = cwd, .timeout_s = 5};
+    sb out;
+    sb_init(&out);
+    char *root = NULL;
+    if (run_capture(argv, &opts, &out, NULL) == 0) {
+        root = str_strip(out.s);
+        if (!*root) {
+            free(root);
+            root = NULL;
+        }
+    }
+    sb_free(&out);
+    return root;
+}
+
+char *project_root(const char *cwd, char **here) {
+    char *real = real_path(cwd), *root = git_root(real);
+    if (!root) root = xstrdup(real);
+    if (here) *here = real;
+    else free(real);
+    return root;
+}
+
+int trust_level(const char *cwd) {
+    cJSON *settings = load_settings();
+    char *key = project_root(cwd, NULL);
+    const char *level = jstr(jobj(settings, "projects"), key);
+    int out = !level ? -1 : !strcmp(level, "trusted") ? 1 : !strcmp(level, "untrusted") ? 0 : -1;
+    free(key);
+    cJSON_Delete(settings);
+    return out;
+}
+
+static void put_trust(cJSON *data, void *arg) {
+    Change *c = arg;
+    if (!cJSON_IsObject(jobj(data, "projects"))) jset(data, "projects", cJSON_CreateObject());
+    jset(jobj(data, "projects"), c->key, c->value);
+    c->value = NULL;
+}
+
+int set_trust(const char *cwd, bool trusted, char **error) {
+    char *key = project_root(cwd, NULL);         /* runs git: worked out before the lock is taken */
+    Change c = {key, cJSON_CreateString(trusted ? "trusted" : "untrusted")};
+    int rc = edit_settings(put_trust, &c, error);
+    cJSON_Delete(c.value);
+    free(key);
+    return rc;
+}
+
+char *api_url(const char *api_base, const char *path) {
+    char *base = xstrdup(api_base ? api_base : "");
+    size_t n = strlen(base);
+    while (n && base[n - 1] == '/') base[--n] = 0;
+    char *url = fmt("%s%s", base, path);
+    free(base);
+    return url;
+}
+
+char *base_url_root(const char *api_base) {
+    char *base = api_url(api_base, "");
+    if (ends_with(base, "/v1")) base[strlen(base) - 3] = 0;
+    return base;
+}
+
+/* llama.cpp's /props says how large a context it was started with; other servers answer 404 and the config's value
+   stands. Asked once, when a session starts, and only when context_window is not set. A probe that fails is not an
+   error: the window is just unknown. */
+void fill_from_server(cJSON *cfg) {
+    const char *base = jstr(cfg, "api_base");
+    if (!base || jget_truthy(cfg, "context_window")) return;
+    char *root = base_url_root(base), *url = fmt("%s/props", root);
+    cJSON *props = http_get_json(url, config_api_key(cfg), 2.0, NULL);
+    double n = jnum(jobj(props, "default_generation_settings"), "n_ctx", 0);
+    cJSON_Delete(props);
+    free(url);
+    free(root);
+    jset(cfg, "context_window", n > 0 ? cJSON_CreateNumber(n) : cJSON_CreateNull());
+}
+
+/* What barec tells the person, never the model, about a context window below the recommended size; NULL when it is
+   large enough or not known. */
+char *window_warning(const cJSON *cfg) {
+    double window = jnum(cfg, "context_window", 0);
+    if (window <= 0 || window >= 131072) return NULL;
+    char *w = group_digits((long long)window);
+    char *text = fmt("context window %s tokens: barec is meant for 128k or more; small windows fill quickly", w);
+    free(w);
+    return text;
+}
+
+/* OpenAI-style servers answer {"data": [...]}; llama.cpp and Ollama also answer a bare array or {"models": [...]},
+   whose rows may carry "name" or "model" instead of "id". */
+bool fetch_models(const char *api_base, const char *key, double timeout_s, strlist *ids, char **error) {
+    char *url = api_url(api_base, "/models");
+    cJSON *data = http_get_json(url, key, timeout_s, error);
+    free(url);
+    if (!data) return false;
+    const cJSON *rows = cJSON_IsArray(data) ? data : jobj(data, "data"), *row;
+    if (!cJSON_IsArray(rows)) rows = jobj(data, "models");
+    cJSON_ArrayForEach(row, rows) {
+        const char *id = cJSON_IsString(row) ? row->valuestring : jstr(row, "id") ? jstr(row, "id")
+                         : jstr(row, "name") ? jstr(row, "name") : jstr(row, "model");
+        if (id && *id) sl_add(ids, id);
+    }
+    cJSON_Delete(data);
+    return true;
+}
+
+char *probe_first_model(const char *api_base, const char *key) {
+    strlist ids = {0};
+    char *first = fetch_models(api_base, key, 2.0, &ids, NULL) && ids.n ? xstrdup(ids.v[0]) : NULL;
+    sl_free(&ids);
+    return first;
+}
+
+const char *config_api_key(const cJSON *cfg) {
+    const char *env = jstr(cfg, "api_key_env");
+    const char *key = env && *env ? getenv(env) : NULL;
+    return key && *key ? key : NULL;
+}
