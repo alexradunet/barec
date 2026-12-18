@@ -19,6 +19,19 @@ That text is fixed. It is the design the Freehand paper measured, with one chang
 with a shell" where the paper's says "a coding agent", because barec is pointed at whole machines, not only code.
 barec does not change it as part of other work.
 
+## Strip the harness at every model leap
+
+Anthropic's advice for agent harnesses is that each part of one encodes an assumption about what the model cannot do
+on its own, and that those assumptions go stale as models improve
+([Harnessing Claude's intelligence](https://claude.com/blog/harnessing-claudes-intelligence)). barec follows it. When
+a new generation of the models it is pointed at arrives, the question is not what to add for it but what to take away:
+each sentence of `prompt.md`, the tool description, the status line, each harness note and each limit is tried without
+it, and what the new model no longer needs goes.
+
+A removal is measured, not assumed. Run the same tasks headless before and after ([benchmarks.md](benchmarks.md)) and
+compare how many are done, the tokens and the time; a part stays only where taking it out costs something. The removal
+is a change of its own, never part of other work, and updates `tests/golden/` with it.
+
 ## The program grows from outside
 
 Extending barec does not mean writing C. What can already be shaped without it:
