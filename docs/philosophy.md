@@ -6,6 +6,10 @@ loop: give the model a shell, its own memory and a meter, and let it decide ever
 [hax](https://github.com/OleksandrChekhovskyi/hax) it takes the way the program itself grows: through files,
 subprocesses and scripts, never through a framework inside the binary.
 
+At its core barec is as minimal as it can be, and it stays that way: everything the model sees and everything the
+harness does is the least that today's models need, and each new generation of models is a reason to take more away
+([Strip the harness at every model leap](#strip-the-harness-at-every-model-leap)).
+
 This document records that approach and the features barec leaves out on purpose, each with the pattern that covers the
 need. The aim is that "why doesn't barec have X?" has a written answer.
 
@@ -27,6 +31,9 @@ on its own, and that those assumptions go stale as models improve
 a new generation of the models it is pointed at arrives, the question is not what to add for it but what to take away:
 each sentence of `prompt.md`, the tool description, the status line, each harness note and each limit is tried without
 it, and what the new model no longer needs goes.
+
+This is barec's core rule, not an occasional cleanup, and it always holds: the harness is never larger than the models
+it runs need it to be.
 
 A removal is measured, not assumed. Run the same tasks headless before and after ([benchmarks.md](benchmarks.md)) and
 compare how many are done, the tokens and the time; a part stays only where taking it out costs something. The removal

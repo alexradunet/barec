@@ -75,6 +75,9 @@ the rest is checked in review.
   the JSON `result`, the saved status and the exit status), `agent_free`. Output goes through `agent_observe` only;
   nothing writes a history to disk. A save that fails stops the turn: never send, run or retry anything on top of
   state that was not kept ([docs/sessions.md](docs/sessions.md)).
+- barec stays as minimal as possible, at its core: at every new generation of models, what the model sees and what the
+  harness does is tried without each part, and what is no longer needed goes, measured before and after
+  ([docs/philosophy.md](docs/philosophy.md#strip-the-harness-at-every-model-leap)). Such a removal is its own change.
 - Do not add a feature that decides something for the model: no plan mode, todo tool, sub-agent tool, automatic
   compaction or approval prompt.
 - A change in behaviour comes with a test. Never call a real model API from a test.
