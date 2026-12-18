@@ -1,6 +1,6 @@
 # Philosophy
 
-barec is a coding agent for local models: one C program, a small set of dependencies, and a harness that leaves the
+barec is an agent for local models: one C program, a small set of dependencies, and a harness that leaves the
 decisions to the model. Two ideas meet in it. From [Freehand](https://arxiv.org/abs/2612.02442) it takes the agent
 loop: give the model a shell, its own memory and a meter, and let it decide everything else. From
 [hax](https://github.com/OleksandrChekhovskyi/hax) it takes the way the program itself grows: through files,
@@ -15,7 +15,9 @@ Before the task the model sees about 200 words and one `bash` tool. After every 
 turn, the context size, the tokens so far and the time. Its transcript is a JSON file it may edit; if the file changes,
 its version is what is sent next. The model sets each command's timeout and can detach long jobs.
 
-That text is fixed. It is the design the Freehand paper measured, and barec does not change it as part of other work.
+That text is fixed. It is the design the Freehand paper measured, with one change: its first sentence says "an agent
+with a shell" where the paper's says "a coding agent", because barec is pointed at whole machines, not only code.
+barec does not change it as part of other work.
 
 ## The program grows from outside
 

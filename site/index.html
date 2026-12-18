@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>barec: a coding agent for local models, in one small C program</title>
+<title>barec: an agent for local models, in one small C program</title>
 <meta name="description" content="barec gives a local model one bash tool, a transcript it can edit and a status line, and gets out of the way. About 7,000 lines of C. No plugins, no MCP, no framework.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%232b46c7'/%3E%3Crect x='4' y='3' width='3' height='10' fill='%23f6f3ec'/%3E%3C/svg%3E">
 <style>
@@ -277,7 +277,7 @@ footer .wide { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; justify-conte
 <header class="hero">
   <div class="col">
     <h1 class="wordmark">barec<span class="cursor" aria-hidden="true"></span></h1>
-    <p class="lede">A coding agent for local models. One small C program that gives the model a shell and gets out of the way.</p>
+    <p class="lede">An agent for local models. One small C program that gives the model a shell and gets out of the way.</p>
     <p class="sub">barec runs one loop against the model server on your machine (llama.cpp, Ollama, LM Studio). The model
       gets one <code>bash</code> tool, a transcript it can edit, and a status line. Everything else is left to the model,
       or to you and your shell. It is a Unix tool, not a platform.</p>
@@ -389,7 +389,7 @@ barec -c                             <span class="c"># continue the last session
     <p>That is all the model is given. Here is everything it is told before your task:</p>
 
     <div class="prompt-text">
-      <p>You are a coding agent. You run inside a minimal framework: one loop that sends this conversation to you,
+      <p>You are an agent with a shell. You run inside a minimal framework: one loop that sends this conversation to you,
         executes the tools you call, and appends their results. Nothing else is decided for you. How you approach the
         task, how you use your context, and so on are all yours to manage. We do not restrict how you complete the task;
         your goal is to complete it as efficiently and accurately as possible, giving it your best effort.</p>

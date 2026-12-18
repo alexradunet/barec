@@ -1,6 +1,6 @@
 # barec
 
-**A coding agent for local models: one small C program that gives the model a shell and gets out of the way.**
+**An agent for local models: one small C program that gives the model a shell and gets out of the way.**
 
 barec runs one loop against a local OpenAI-compatible server (llama.cpp's `llama-server`, Ollama, LM Studio). The model
 gets one `bash` tool, a transcript it can edit, and a status line. Everything else is left to the model, or to you and
