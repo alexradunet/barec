@@ -6,8 +6,9 @@ boundary around barec, and inside it every decision is the model's.
 - **Commands run as you.** Every command the model runs can read and write any file your account can, use the
   network, and use your credentials (SSH keys, git, cloud CLIs). Nothing asks first, in the terminal, in a headless
   run.
-- **For code you do not trust, use a container or a VM.** [container.md](container.md) has a Dockerfile and the
-  commands to run barec in it on your project, without the rest of your home directory.
+- **Draw the boundary with the operating system.** [isolation.md](isolation.md) compares the layers: your own
+  account, a separate user (the simplest one that keeps the model out of your home directory), a container and a
+  VM. For code you do not trust, use a container ([container.md](container.md)) or a VM.
 - **Repository content is untrusted input.** The first time you start barec interactively in a folder it asks
   whether you trust it. `AGENTS.md` (or `CLAUDE.md`) and project skills are used **only** in
   a folder you have trusted; headless sessions never ask and treat an unanswered folder as not trusted. The

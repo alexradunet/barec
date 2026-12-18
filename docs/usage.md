@@ -220,7 +220,8 @@ new fields do not change it, so ignore what you do not know. If a line cannot be
 
 barec has no sandbox and does not ask before a command runs. Every command the model runs, does whatever your account can do: read and write any of your files, use the network, push with your git
 credentials. That is by design: you draw the boundary around barec, not inside it. For a repository or a task
-you do not trust, run barec in a container or a VM ([container.md](container.md) has a ready setup).
+you do not trust, run barec as a separate user, in a container or in a VM ([isolation.md](isolation.md) compares
+them).
 
 The first interactive start in a folder asks whether you trust it (`y` or `n`; anything else, or Ctrl-C, leaves
 without starting); the answer is kept per repository (or per folder outside one) under `projects` in

@@ -3,7 +3,7 @@
 barec has no sandbox: the model's commands run with your permissions (see the
 [security model](security.md)). When you work on a repository you do not trust, or want a task to
 run unattended, put the boundary around barec itself. A container that sees only your project and a home of its
-own is the simplest way.
+own does that ([isolation.md](isolation.md) compares it with a separate user and a VM).
 
 What this gives you: commands can change the project folder you mount and nothing else on your machine. They cannot
 read your home directory, SSH keys, cloud credentials or other repositories. What it does not: the container still

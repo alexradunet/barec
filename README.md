@@ -6,9 +6,9 @@ barec runs one loop against a local OpenAI-compatible server (llama.cpp's `llama
 gets one `bash` tool, a transcript it can edit, and a status line. Everything else is left to the model, or to you and
 your shell. barec is meant to be small, readable and composable: a Unix tool, not a platform.
 
-> Alpha. **barec has no sandbox:** the model's commands run with your permissions and nothing asks first. Use a
-> container or VM for code you do not trust ([how](docs/container.md)), and read the
-> [security model](docs/security.md).
+> Alpha. **barec has no sandbox:** the model's commands run with your permissions and nothing asks first. Put a
+> boundary around it when a mistake would cost you ([a separate user, a container or a VM](docs/isolation.md)), and
+> read the [security model](docs/security.md).
 
 ## Lineage
 
