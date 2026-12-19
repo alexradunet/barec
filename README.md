@@ -86,7 +86,8 @@ done
 ```
 
 Your files live in `${XDG_CONFIG_HOME:-~/.config}/barec`: `config.json` (your default model, effort and server),
-`AGENTS.md` and `skills/`. Sessions live in `${XDG_STATE_HOME:-~/.local/state}/barec`; a session is open in one barec
+`SOUL.md` (the model's persona), `AGENTS.md`, `skills/` and `memory/` (what the model keeps between sessions).
+Sessions live in `${XDG_STATE_HOME:-~/.local/state}/barec`; a session is open in one barec
 at a time, and keeps what the next request needs rather than a history of the run
 ([docs/sessions.md](docs/sessions.md)). Every command, flag and setting is in [docs/usage.md](docs/usage.md) and
 [docs/config.md](docs/config.md).

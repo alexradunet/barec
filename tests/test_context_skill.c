@@ -30,6 +30,14 @@ TEST(the_context_skill_is_built_in_and_written_where_the_model_can_read_it) {
     EXPECT(same_file(path, source));
 }
 
+TEST(the_memory_skill_is_built_in_beside_it) {
+    t_result r = BAREC("skills");
+    EXPECT_EXIT(r, 0);
+    EXPECT_CONTAINS(r.out, "memory  Keep what later sessions will need in your memory folder");
+    char *path = path_join(t_home(), "builtin-skills/memory/SKILL.md");
+    EXPECT(same_file(path, t_root_path("skills/memory/SKILL.md")));
+}
+
 TEST(a_skill_named_context_replaces_the_built_in_one) {
     char *mine = path_join(t_home(), "skills");
     skill(mine, "context", "name: context\ndescription: my own folding");
@@ -38,13 +46,13 @@ TEST(a_skill_named_context_replaces_the_built_in_one) {
     const char *first = t_content(fake_request(srv, 0), 1);
     char *line = fmt("- context: my own folding (%s/context/SKILL.md)", mine);
     EXPECT_CONTAINS(first, line);
-    EXPECT_LACKS(first, "builtin-skills");
-    EXPECT_LACKS(BAREC("skills").out, "(built in)");
+    EXPECT_LACKS(first, "builtin-skills/context");
+    EXPECT_LACKS(BAREC("skills").out, "builtin-skills/context");
     fake_stop(srv);
     skill(mine, "context", "name: context\ndescription: off\ndisable-model-invocation: true");
     srv = FAKE("{'content': 'ok'}");
     EXPECT_EXIT(BAREC("-p", "hi", "--api-base", fake_base(srv)), 0);
-    EXPECT_LACKS(t_content(fake_request(srv, 0), 1), "<skills>");
+    EXPECT_LACKS(t_content(fake_request(srv, 0), 1), "- context:");
     fake_stop(srv);
 }
 

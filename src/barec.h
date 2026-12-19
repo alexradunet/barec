@@ -183,7 +183,7 @@ cJSON *http_get_json(const char *url, const char *bearer, double timeout_s, char
 double parse_retry_after(const char *value);                    /* whole seconds only; -1 when absent */
 
 /* ---- config.c -------------------------------------------------------------------------------------------------- */
-char *config_dir(void);   /* config.json, AGENTS.md, skills/ */
+char *config_dir(void);   /* config.json, SOUL.md, AGENTS.md, skills/, memory/ */
 char *state_dir(void);    /* sessions/, builtin-skills/ */
 char *sessions_dir(void);
 /* The person's config.json: {} when absent; NULL with *error set when it cannot be used. */
@@ -428,6 +428,7 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
 extern const char PROMPT_MD[];
 extern const unsigned int PROMPT_MD_LEN;
 extern const char SKILL_CONTEXT_MD[];   /* skills/context/SKILL.md */
+extern const char SKILL_MEMORY_MD[];    /* skills/memory/SKILL.md */
 char *kfmt(double n);
 char *status_text(Agent *a);
 void install_sigint(void);

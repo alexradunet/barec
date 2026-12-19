@@ -708,7 +708,7 @@ static void skill_add(Skill **found, size_t *n, char *path, const char *dirname,
    state folder, rewritten only when this binary's copy differs from what is there. */
 static const struct {
     const char *name, *text;
-} BUILTIN_SKILLS[] = {{"context", SKILL_CONTEXT_MD}};
+} BUILTIN_SKILLS[] = {{"context", SKILL_CONTEXT_MD}, {"memory", SKILL_MEMORY_MD}};
 
 static char *builtin_skill_file(const char *name, const char *text) {
     char *home = state_dir(), *dir = fmt("%s/builtin-skills/%s", home, name), *path = path_join(dir, "SKILL.md");
@@ -776,8 +776,20 @@ bool project_files_present(const char *cwd) {
     return any;
 }
 
-/* Environment and instructions, sent once at the start of a session as part of the first message: the person's own
-   AGENTS.md, the project's, and where the skills are. Nothing is added for what is not there. */
+/* A file of the person's config folder, if it is there. These come from the person, so trust does not gate them. */
+static void home_file(const char *rel, const char *tag, strlist *files, strlist *tags) {
+    char *home = config_dir(), *path = path_join(home, rel);
+    if (is_file(path)) {
+        sl_add(files, path);
+        sl_add(tags, tag);
+    }
+    free(path);
+    free(home);
+}
+
+/* Environment and instructions, sent once at the start of a session as part of the first message: the person's
+   persona and AGENTS.md, the project's AGENTS.md, the index of the model's memory, and where the skills are. Nothing
+   is added for what is not there. */
 char *context_block(const char *cwd, bool project) {
     const size_t max_chars = 40000;
     sb b;
@@ -786,18 +798,14 @@ char *context_block(const char *cwd, bool project) {
     sb_addf(&b, "<context>\n<environment>\n%s\n</environment>", env);
     free(env);
     strlist files = {0}, tags = {0};
-    char *home = config_dir(), *mine = path_join(home, "AGENTS.md");
-    if (is_file(mine)) {
-        sl_add(&files, mine);
-        sl_add(&tags, "user_instructions");
-    }
-    free(mine);
-    free(home);
+    home_file("SOUL.md", "persona", &files, &tags);
+    home_file("AGENTS.md", "user_instructions", &files, &tags);
     if (project) {
         size_t before = files.n;
         project_files(cwd, &files);
         for (size_t i = before; i < files.n; i++) sl_add(&tags, "project_instructions");
     }
+    home_file("memory/MEMORY.md", "memory", &files, &tags);
     for (size_t i = 0; i < files.n; i++) {
         char *text = read_text(files.v[i], 0);
         if (!text) continue;

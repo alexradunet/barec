@@ -7,7 +7,9 @@ readable by your account only (mode 0700). Nothing is read from `~/.freehand`.
 | Path | Contents |
 |---|---|
 | config `config.json` | your settings: the defaults of new sessions, trusted folders |
+| config `SOUL.md` | the model's persona: voice and stance, given to it at the start of every session |
 | config `AGENTS.md` | your own instructions, given to the model at the start of every session |
+| config `memory/` | the model's memory; its index `MEMORY.md` is given to it at the start of every session |
 | config `skills/` | your skills (see [Skills](usage.md#skills)) |
 | state `sessions/` | one directory per session |
 | state `builtin-skills/` | the skills built into the binary, rewritten when they differ from its copy |

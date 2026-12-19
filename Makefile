@@ -33,7 +33,8 @@ endif
 LIBS = $(shell curl-config --libs 2>/dev/null || echo -lcurl) -lreadline -lm
 PROMPT = prompt.md
 SRCS = $(wildcard src/*.c)
-OBJS = $(SRCS:src/%.c=$(BUILD)/%.o) $(BUILD)/cJSON.o $(BUILD)/md4c.o $(BUILD)/prompt_md.o $(BUILD)/skill_context_md.o
+OBJS = $(SRCS:src/%.c=$(BUILD)/%.o) $(BUILD)/cJSON.o $(BUILD)/md4c.o $(BUILD)/prompt_md.o $(BUILD)/skill_context_md.o \
+	$(BUILD)/skill_memory_md.o
 
 all: $(BUILD)/barec
 
@@ -58,6 +59,9 @@ $(BUILD)/prompt_md.c: $(PROMPT) | $(BUILD)
 
 $(BUILD)/skill_context_md.c: skills/context/SKILL.md | $(BUILD)
 	$(call EMBED,SKILL_CONTEXT_MD)
+
+$(BUILD)/skill_memory_md.c: skills/memory/SKILL.md | $(BUILD)
+	$(call EMBED,SKILL_MEMORY_MD)
 
 $(BUILD)/%_md.o: $(BUILD)/%_md.c
 	$(CC) -std=c11 $(CFLAGS) -c -o $@ $<

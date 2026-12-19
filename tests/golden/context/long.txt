@@ -12,6 +12,7 @@ date: @@DATE@@
 <skills>
 Instructions the person keeps for particular kinds of task, one file each. Read a file when your task matches its description.
 - context: Keep transcript.json small by folding finished turns into one running summary that you rewrite as you go. Use when the status line shows the context past about half the window, after finishing a part of the task, or before reading something large. (@@TMP@@/barec-home/builtin-skills/context/SKILL.md)
+- memory: Keep what later sessions will need in your memory folder, one fact per file under an index that every session starts with. Use when the person corrects you or states a preference, when you settle something a later session would otherwise have to find out again, and before relying on something you remembered. (@@TMP@@/barec-home/builtin-skills/memory/SKILL.md)
 </skills>
 </context>
 

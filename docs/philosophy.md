@@ -44,6 +44,8 @@ is a change of its own, never part of other work, and updates `tests/golden/` wi
 Extending barec does not mean writing C. What can already be shaped without it:
 
 - **Project instructions:** `AGENTS.md` files, read into the first message.
+- **Persona:** `SOUL.md` in the config folder, the voice the model keeps in every session.
+- **Memory:** Markdown files the model keeps with its shell; their index is read into the first message.
 - **Skills:** `SKILL.md` directories that tell the model when to reach for a tool.
 - **Reusable prompts:** files you `@`-mention at the prompt; the model reads the file it is pointed at.
 - **Settings:** one JSON config file, with request fields passed through as they are.

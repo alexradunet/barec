@@ -130,9 +130,11 @@ The system prompt is [`prompt.md`](../prompt.md), built into the binary; an inte
 saying that a person is there. A session does not keep a copy: it is rebuilt each time it is opened. barec asks the
 model for no progress updates and reminds it of nothing: it says what it wants to, when it wants to.
 
-The first message of a session carries the environment (cwd, OS, shell, date, git root), your own
-`~/.config/barec/AGENTS.md` if you keep one, every `AGENTS.md` from the repository root down to the current directory
-(`CLAUDE.md` where a directory has no `AGENTS.md`; each file cut at 40,000 characters), and one line per skill. After each step the harness appends one status line to the transcript: turn,
+The first message of a session carries the environment (cwd, OS, shell, date, git root), your
+`~/.config/barec/SOUL.md` and `~/.config/barec/AGENTS.md` if you keep them, every `AGENTS.md` from the repository root
+down to the current directory (`CLAUDE.md` where a directory has no `AGENTS.md`), the model's memory index
+`~/.config/barec/memory/MEMORY.md` if there is one, and one line per skill. Each file is cut at 40,000 characters.
+After each step the harness appends one status line to the transcript: turn,
 context size, tokens and elapsed time (`status_line` in a session's config.json turns it off).
 
 The model has one tool, `bash`. A command runs as `bash -lc` in the session's working directory, in its own process
@@ -162,11 +164,36 @@ a task matches; nothing more of a skill is in the context until then. `disable-m
 skill out of that list. `barec skills` lists what a session is told about. To point the model at a
 skill yourself, name it or `@`-mention its `SKILL.md`.
 
-One skill is built into the binary and offered in every session: [context](../skills/context/SKILL.md), which has
+Two skills are built into the binary and offered in every session. [context](../skills/context/SKILL.md) has
 the model keep a running summary at the head of `transcript.json` and fold finished turns into it with
 `barec fold TRANSCRIPT N SUMMARY_FILE` (`-` for stdin), which cuts only after turn N's status line. barec writes it to
 `~/.local/state/barec/builtin-skills/context/SKILL.md` for the model to read. A skill of yours or of the project named
 `context` replaces it; one with `disable-model-invocation: true` turns it off.
+[memory](../skills/memory/SKILL.md) has the model keep facts that later sessions need in `~/.config/barec/memory/`
+(see [Persona and memory](#persona-and-memory)); a skill named `memory` replaces it in the same way.
+
+## Persona and memory
+
+`~/.config/barec/SOUL.md` is the voice the model speaks in, in every session and every folder: tone, stance,
+how blunt or brief to be. `AGENTS.md` files are how to work; `SOUL.md` is who is working. Keep it short and
+behavioural, and keep it under version control like any other configuration:
+
+```markdown
+Direct and brief. Say what you think and why; no flattery, no "Great question".
+Disagree when the plan is wrong. Admit uncertainty in one sentence, not a paragraph.
+```
+
+The model can rewrite it for you: ask it to. A mode for one session is a file you `@`-mention
+(`@~/.config/barec/personas/teacher.md`), not a setting.
+
+`~/.config/barec/memory/` is the model's long-term memory: Markdown files, one fact per file, and an index,
+`MEMORY.md`, that goes into the first message of every session. The model writes them with the shell when the
+`memory` skill says to: corrections, preferences, decisions and facts a later session would otherwise have to find
+out again. The other files are read only when the model opens them. They are plain files: read, edit, delete or
+commit them as you like. To tidy them up now and then, run a session for it:
+`barec -p "merge, shorten and prune the notes in ~/.config/barec/memory"`.
+
+Both come from your config folder, never from a project, so trust does not gate them.
 
 A request you make often is a file, not a command: `@`-mention it. [prompts/](prompts/) has two to copy, one that has
 the model write an `AGENTS.md` for a repository and one that reviews the uncommitted changes:
@@ -241,7 +268,9 @@ See the [security model](security.md).
 | Path | Contents |
 |---|---|
 | `~/.config/barec/config.json` | your settings: every key is in [config.md](config.md) |
+| `~/.config/barec/SOUL.md` | the model's persona in every session |
 | `~/.config/barec/AGENTS.md` | your own instructions for every session |
+| `~/.config/barec/memory/` | the model's memory; `MEMORY.md`, its index, is in every first message |
 | `~/.config/barec/skills/` | your skills |
 | `~/.local/state/barec/sessions/` | one directory per session: config, transcript, state, outputs ([sessions.md](sessions.md)) |
 | `~/.local/state/barec/builtin-skills/` | the built-in skills, written from the binary for the model to read |

@@ -33,6 +33,8 @@ static char *project(void) {
     skill(agents, "deploy", "name: deploy\ndescription: >\n  Ship   the thing\n  to production");
     skill(own, "hidden", "name: hidden\ndescription: 'not offered'\ndisable-model-invocation: true");
     write_at(t_home(), "AGENTS.md", "Always answer briefly.\n");
+    write_at(t_home(), "SOUL.md", "\nBlunt, brief, no flattery.\n");
+    write_at(t_home(), "memory/MEMORY.md", "- [Tabs](tabs.md): the repo uses tabs\n");
     char *mine = path_join(t_home(), "skills");
     skill(mine, "notes", "description: \"Keep notes\"");
     return repo;
@@ -92,6 +94,11 @@ TEST(context_block_is_recorded_in_a_trusted_project) {
                      "✓\n</project_", repo);
     char *pkg = fmt("<project_instructions path=\"%s/pkg/CLAUDE.md\">", repo), *git = fmt("git repository: %s", repo);
     char *deploy = fmt("- deploy: Ship the thing to production (%s/.agents/skills/deploy/SKILL.md)", repo);
+    char *soul = fmt("<persona path=\"%s/SOUL.md\">\nBlunt, brief, no flattery.\n</persona>", t_home());
+    char *memory = fmt("<memory path=\"%s/memory/MEMORY.md\">\n- [Tabs](tabs.md)", t_home());
+    EXPECT_CONTAINS(text, soul);
+    EXPECT_CONTAINS(text, memory);
+    EXPECT(strstr(text, soul) < strstr(text, mine) && strstr(text, pkg) < strstr(text, memory));
     EXPECT_CONTAINS(text, mine);
     EXPECT_CONTAINS(text, root);
     EXPECT_CONTAINS(text, pkg);
@@ -115,6 +122,8 @@ TEST(untrusted_folder_keeps_its_instructions_out) {
                               "load them, run `barec` here once and trust the folder.\n"));
     EXPECT_STR_EQ(first_message(srv, 0), recorded_context("project_untrusted"));
     EXPECT_LACKS(first_message(srv, 0), "Root rules");
+    EXPECT_CONTAINS(first_message(srv, 0), "<persona path=");   /* the person's own files load in any folder */
+    EXPECT_CONTAINS(first_message(srv, 0), "<memory path=");
     EXPECT_CONTAINS(first_message(srv, 0), "- notes: Keep notes");
     EXPECT(cJSON_IsFalse(cJSON_GetObjectItem(session_config(t_last_session()), "project_instructions")));
     fake_stop(srv);
@@ -300,9 +309,9 @@ TEST(models) {
     fake_stop(srv);
 }
 
-/* After the first two lines, which name the built-in context skill. */
-static const char *after_two_lines(const char *text) {
-    for (int i = 0; i < 2 && text; i++) text = strchr(text, '\n') ? strchr(text, '\n') + 1 : NULL;
+/* After the first four lines, which name the built-in context and memory skills. */
+static const char *after_builtins(const char *text) {
+    for (int i = 0; i < 4 && text; i++) text = strchr(text, '\n') ? strchr(text, '\n') + 1 : NULL;
     return text ? text : "";
 }
 
@@ -313,7 +322,7 @@ TEST(skills_command) {
     EXPECT_EXIT(r, 0);
     char *want = fmt("notes  Keep notes\n    %s/skills/notes/SKILL.md\n"
                      "This folder is not trusted, so its own skills are left out.\n", t_home());
-    EXPECT_STR_EQ(after_two_lines(r.out), want);
+    EXPECT_STR_EQ(after_builtins(r.out), want);
     t_trust(repo, NULL);
     r = BAREC_IN(&there, "skills");
     EXPECT_EXIT(r, 0);
@@ -328,12 +337,15 @@ TEST(skills_command_says_where_to_put_them) {
     EXPECT_EXIT(r, 0);
     strlist lines = {0};
     for (char *line = strtok(r.out, "\n"); line; line = strtok(NULL, "\n")) sl_add(&lines, line);
-    REQUIRE(lines.n >= 5);
+    REQUIRE(lines.n >= 7);
     EXPECT(starts_with(lines.v[0], "context  Keep transcript.json small") && ends_with(lines.v[0], " (built in)"));
+    EXPECT(starts_with(lines.v[2], "memory  Keep what later sessions") && ends_with(lines.v[2], " (built in)"));
     char *builtin = fmt("    %s/builtin-skills/context/SKILL.md", t_home()), *own = fmt("  %s/skills", t_home());
+    char *memory = fmt("    %s/builtin-skills/memory/SKILL.md", t_home());
     EXPECT_STR_EQ(lines.v[1], builtin);
-    EXPECT(starts_with(lines.v[2], "No skills of your own. A skill is a directory with a SKILL.md"));
-    EXPECT_STR_EQ(lines.v[3], own);
+    EXPECT_STR_EQ(lines.v[3], memory);
+    EXPECT(starts_with(lines.v[4], "No skills of your own. A skill is a directory with a SKILL.md"));
+    EXPECT_STR_EQ(lines.v[5], own);
     EXPECT(starts_with(lines.v[lines.n - 1], "This folder is not trusted"));
 }
 
