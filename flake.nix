@@ -6,9 +6,11 @@
 #                    # /usr/include, so the compiler needs the include and library
 #                    # paths this shell exports (nix shell alone does not set them)
 #
-# The overlay exposes pkgs.barec, so a NixOS configuration can take this flake
-# as an input and install barec like any other package. The version is read
-# from src/barec.h, the one place it lives (AGENTS.md); it is not repeated here.
+# The flake's nixosModules.default is the NixOS-first integration: import it
+# and set programs.barec.enable. The overlay also exposes pkgs.barec for
+# configurations that prefer to place the package themselves. The version is
+# read from src/barec.h, the one place it lives (AGENTS.md); it is not
+# repeated here.
 {
   description = "barec: an agent for local models, one small C program";
 
@@ -66,5 +68,31 @@
       overlays.default = final: prev: {
         barec = mkBarec final;
       };
+
+      # The NixOS-first integration: a configuration takes this flake as an
+      # input and writes only
+      #   imports = [ inputs.barec.nixosModules.default ];
+      #   programs.barec.enable = true;
+      # The module installs this flake's own package, so no overlay is
+      # needed on the consuming side.
+      nixosModules.default = { pkgs, lib, config, ... }:
+        let
+          cfg = config.programs.barec;
+        in
+        {
+          options.programs.barec = {
+            enable = lib.mkEnableOption "barec, the minimal local-model agent";
+            package = lib.mkOption {
+              type = lib.types.package;
+              default = self.packages.${pkgs.stdenv.hostPlatform.system}.barec;
+              defaultText = lib.literalExpression
+                "inputs.barec.packages.<system>.barec";
+              description = "The barec package to install system-wide.";
+            };
+          };
+          config = lib.mkIf cfg.enable {
+            environment.systemPackages = [ cfg.package ];
+          };
+        };
     };
 }
