@@ -53,6 +53,16 @@ make && make install PREFIX=~/.local
 
 Or use `install.sh`, which builds from source and installs into `~/.local/bin`. Set `PREFIX` to choose another place.
 
+On NixOS, or with Nix on any supported system, use the flake instead — it needs no system headers:
+
+```sh
+nix profile install github:alexradunet/barec   # install barec
+nix run github:alexradunet/barec                # or run it once, without installing
+```
+
+From a checkout, `nix build` produces `result/bin/barec`, and `nix develop` opens a shell where the plain `make`
+build above works: NixOS has no `/usr/include`, so the compiler needs the store paths that shell exports.
+
 ## Use
 
 Start a model server with tool calling and a context window of at least 128k tokens:

@@ -37,6 +37,8 @@ hint() {
         echo "  sudo apk add build-base curl-dev readline-dev"
     elif command -v pkg >/dev/null 2>&1; then
         echo "  sudo pkg install curl readline gmake"
+    elif command -v nix >/dev/null 2>&1; then
+        echo "  nix profile install github:alexradunet/barec   # with Nix, use the flake: it needs no system headers"
     fi
 }
 
