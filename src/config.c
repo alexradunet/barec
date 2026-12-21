@@ -144,6 +144,7 @@ const Setting SETTINGS[] = {
     {"context_window",              ST_NUM,  NULL,                       true,  NULL,            false},
     {"reasoning_effort",            ST_STR,  NULL,                       true,  "--effort",      false},
     {"send_reasoning",              ST_ANY,  "auto",                     true,  NULL,            false},
+    {"show_thinking",               ST_BOOL, "true",                     true,  NULL,            false},
     {"request_extra",               ST_ANY,  NULL,                       true,  NULL,            false},
     {"max_retries",                 ST_NUM,  "5",                        true,  NULL,            false},
     {"stream_idle_timeout_ms",      ST_NUM,  "300000",                   true,  NULL,            false},

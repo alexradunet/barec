@@ -160,6 +160,8 @@ static int open_session(Repl *r, char *dir, const cJSON *overrides) {
     cJSON_ArrayForEach(f, overrides) jset(r->a->cfg, f->string, cJSON_Duplicate(f, true));
     r->a->observer = render_event;
     r->a->observer_ctx = &r->r;
+    /* what the person sees follows the session's config; /thinking changes it for this run */
+    r->r.show_thinking = jget_truthy(r->a->cfg, "show_thinking");
     return 0;
 }
 

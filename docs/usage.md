@@ -114,7 +114,7 @@ model will understand (barec invents no quoting rules).
 | `/resume`, `/resume N`, `/resume ID` | list this directory's sessions, or switch to one by number or ID prefix; a session of another folder moves `@` files and skills to that folder |
 | `/fork` | go on in a copy of this session; the original stays as it was |
 | `/rename TITLE` | give this session a title |
-| `/thinking`, `/thinking on\|off` | show or hide the model's reasoning from now on, in this run (shown at start); the model's side does not change |
+| `/thinking`, `/thinking on\|off` | show or hide the model's reasoning from now on, in this run (shown at start, or hidden when the session's `show_thinking` setting is false); the model's side does not change |
 | `/markdown`, `/markdown on\|off` | show replies formatted from their Markdown (bold, lists, code, tables), as at start, or as the model wrote them; a formatted reply appears a block at a time. Output that is not a terminal always gets the text as written |
 | `/stats`, `/stats on\|off` | show or hide the model, context and tokens after each turn (hidden at start) |
 | `/tools brief\|tail\|full` | how much of each command's output is shown: none, the last six lines (at start), or all of it with a long output cut in the middle (a diff in full) |

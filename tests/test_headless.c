@@ -853,6 +853,28 @@ TEST(nothing_is_probed_when_the_window_is_configured) {
 }
 
 /* ---- reasoning effort ------------------------------------------------------------------------------------------- */
+TEST(thinking_is_shown_by_default) {
+    fake_chat *srv = FAKE("{'reasoning': 'secret', 'content': 'Go.'}");
+    t_result r = ONE(srv, "hello");
+    EXPECT_EXIT(r, 0);
+    EXPECT_CONTAINS(r.err, "secret");
+    EXPECT_CONTAINS(r.err, "Go.");
+    fake_stop(srv);
+}
+
+TEST(show_thinking_setting_hides_reasoning) {
+    fake_chat *srv = FAKE("{'reasoning': 'secret', 'content': 'Go.'}");
+    settings_with(srv, "{'show_thinking': false}");
+    t_result r = ONE(srv, "hello");
+    EXPECT_EXIT(r, 0);
+    EXPECT_LACKS(r.err, "secret");
+    EXPECT_CONTAINS(r.err, "Go.");
+    cJSON *cfg = read_config(t_last_session());
+    EXPECT(cJSON_IsFalse(cJSON_GetObjectItem(cfg, "show_thinking")));   /* the person's setting reached the session */
+    cJSON_Delete(cfg);
+    fake_stop(srv);
+}
+
 TEST(the_effort_is_one_top_level_field) {
     static const char *const levels[] = {NULL, "none", "high", "xhigh"};
     for (int i = 0; i < 4; i++) {

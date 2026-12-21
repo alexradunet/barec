@@ -60,6 +60,9 @@ session.
 - `send_reasoning` (`auto`, `true` or `false`; default `auto`): send the model's earlier reasoning
   (`reasoning_content`) back with its tool calls. `auto` does it for model names that expect it (the DeepSeek,
   Kimi K2, GLM, MiniMax M2, Qwen 3 and QwQ families).
+- `show_thinking` (default `true`): show the model's reasoning as it streams. `false` hides the reasoning text — the
+  interactive session shows its compact `thinking…` working row instead, a headless run shows nothing — and `/thinking`
+  switches it for the run you are in. It changes only what you see, never what the model is sent.
 - `bash_timeout_s` (default `120`): seconds a command runs when the model does not give `timeout_s`.
 - `tool_output_max_chars` (default `40000`): how much of a command's output the model gets, cut in the middle. When
   you do not set it and the context window is known and smaller than 40,000 tokens, a new session gets the window's

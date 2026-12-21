@@ -79,6 +79,7 @@ static int run_headless(const char *dir, bool as_json, bool resumed, const char 
     cJSON_ArrayForEach(f, overrides) jset(a->cfg, f->string, cJSON_Duplicate(f, true));
     Renderer renderer;
     render_init(&renderer, stderr);
+    renderer.show_thinking = jget_truthy(a->cfg, "show_thinking");
     JsonOut json = {stdout, false};
     /* `--json` prints the events on stdout, and nothing is drawn on stderr */
     a->observer = as_json ? json_event : render_event;
