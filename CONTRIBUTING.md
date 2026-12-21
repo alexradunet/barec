@@ -46,7 +46,7 @@ src/main.c         entry point; cli.c the command line and its commands
 src/agent.c        the agent loop: open, submit and close a session, and the saves; bash.c the one tool; chat.c the
                    Chat Completions requests; sse.c, http.c transport
 src/session.c      sessions on disk (lock, state.json, create, fork), trust, skills and the first message's context
-src/config.c       barec's folders, the person's settings and defaults, what a local server says about itself
+src/config.c       barec's folders, the person's settings and defaults, what the model server says about itself
 src/repl.c         the interactive session; render.c its output
 src/text.c         wording shared by several parts; util.c strings, files, hashes, JSON and processes
 vendor/            cJSON, md4c (the Markdown parser that src/markdown.c draws from)

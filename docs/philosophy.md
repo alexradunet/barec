@@ -1,8 +1,8 @@
 # Philosophy
 
-barec is an agent for local models: one C program, a small set of dependencies, and a harness that leaves the
-decisions to the model. Two ideas meet in it. From [Freehand](https://arxiv.org/abs/2612.02442) it takes the agent
-loop: give the model a shell, its own memory and a meter, and let it decide everything else. From
+barec is an agent for OpenAI-compatible models: one C program, a small set of dependencies, and a harness
+that leaves the decisions to the model. Two ideas meet in it. From
+[Freehand](https://arxiv.org/abs/2612.02442) it takes the agent loop: give the model a shell, its own memory and a meter, and let it decide everything else. From
 [hax](https://github.com/OleksandrChekhovskyi/hax) it takes the way the program itself grows: through files,
 subprocesses and scripts, never through a framework inside the binary.
 
@@ -123,11 +123,11 @@ is untrusted or a mistake would be costly.
 barec does not speak ACP or any other editor protocol. An editor plugin drives `barec -p --json -c` like any other
 script.
 
-### Hosted services
+### Hosted agent platforms
 
-barec talks to one kind of server: an OpenAI-compatible Chat Completions endpoint, meant to be a local one (llama.cpp's
-`llama-server`, Ollama, LM Studio). It asks the server for its model once per session and, when the context window is
-not configured, asks llama.cpp for it.
+barec talks to one kind of model server: an OpenAI-compatible Chat Completions endpoint, local or hosted (for example
+llama.cpp's `llama-server`, Ollama, LM Studio, or a hosted provider). It does not integrate with hosted agent platforms.
+It asks the server for its model once per session and, when the context window is not configured, asks llama.cpp for it.
 
 ### A rich terminal display
 

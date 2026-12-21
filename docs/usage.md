@@ -27,7 +27,7 @@ the version.
 ## The model server
 
 barec talks to one kind of service: an OpenAI-compatible Chat Completions server (`POST <api_base>/chat/completions`
-with tools and streaming). It is meant for a server on your own machine:
+with tools and streaming). It can run on your own machine or be hosted. For example, with local servers:
 
 ```bash
 llama-server -m MODEL.gguf --jinja                    # llama.cpp: barec's default address, http://localhost:8080/v1
@@ -39,7 +39,8 @@ barec --api-base http://localhost:11434/v1 --model qwen3-coder
 barec --api-base http://localhost:1234/v1          # LM Studio's server
 ```
 
-There is no sign-in. When the server wants a key, put it in an environment variable and name the variable:
+For a hosted provider, set `--api-base` to its OpenAI-compatible `/v1` endpoint and `--model` to its model name.
+Authentication is optional. When the server wants a key, put it in an environment variable and name the variable:
 `--api-key-env MY_KEY` (or `"api_key_env": "MY_KEY"` in `~/.config/barec/config.json`). The key is sent as
 `Authorization: Bearer ...` to that address only; without `api_key_env` no key is sent. The model's commands inherit
 your environment without that variable.

@@ -1,4 +1,4 @@
-/* barec's folders, the person's settings, and what is asked of a local server about itself. */
+/* barec's folders, the person's settings, and what is asked of the model server about itself. */
 #include "barec.h"
 
 #include <fcntl.h>

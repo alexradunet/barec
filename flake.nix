@@ -12,7 +12,7 @@
 # read from src/barec.h, the one place it lives (AGENTS.md); it is not
 # repeated here.
 {
-  description = "barec: an agent for local models, one small C program";
+  description = "barec: an agent for OpenAI-compatible models, one small C program";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -44,7 +44,7 @@
         # and a fake model server, so they stay in `make test`, not here.
         doCheck = true;
         meta = {
-          description = "An agent for local models: one small C program that gives the model a shell";
+          description = "An agent for OpenAI-compatible models: one small C program that gives the model a shell";
           homepage = "https://github.com/alexradunet/barec";
           license = lib.licenses.mit;
           mainProgram = "barec";
@@ -112,7 +112,7 @@
         in
         {
           options.programs.barec = {
-            enable = lib.mkEnableOption "barec, the minimal local-model agent";
+            enable = lib.mkEnableOption "barec, the minimal agent for OpenAI-compatible models";
             package = lib.mkOption {
               type = lib.types.package;
               default = self.packages.${pkgs.stdenv.hostPlatform.system}.barec;

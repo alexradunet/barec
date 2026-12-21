@@ -40,7 +40,7 @@ cJSON *new_config(const char *cwd, bool interactive, const cJSON *overrides) {
     const cJSON *field;
     cJSON_ArrayForEach(field, overrides) jset(c, field->string, cJSON_Duplicate(field, true));
     if (!jget_truthy(c, "model")) {
-        /* A local server usually serves one model and says which; asked once, when the session starts. */
+        /* Ask the server which model to use once, when the session starts. */
         const char *base = jstr(c, "api_base");
         char *model = base ? probe_first_model(base, config_api_key(c)) : NULL;
         jset_str(c, "model", model ? model : "local");

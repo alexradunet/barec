@@ -1,4 +1,4 @@
-/* OpenAI-compatible Chat Completions against a local server (llama.cpp's llama-server, Ollama). The transcript is
+/* OpenAI-compatible Chat Completions against the configured server, local or hosted. The transcript is
    the `messages` list without the system message, which comes from prompt.md. */
 #include "barec.h"
 
@@ -173,7 +173,7 @@ static void normalize_parts(cJSON *message) {
     }
 }
 
-/* The reasoning effort, as the one top-level field both local servers take. Checked 2026-12-18 against upstream:
+/* The reasoning effort, as the one top-level field Ollama and llama.cpp take. Checked 2026-12-18 against upstream:
    - Ollama, docs.ollama.com/api/openai-compatibility: /v1/chat/completions takes `reasoning_effort` (and
      `reasoning.effort`); the levels are the model's own (see /api/show), "none" turns thinking off, and aliases such
      as "xhigh" are mapped. `think` is listed only for /v1/responses, so it is not sent.

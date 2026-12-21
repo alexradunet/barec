@@ -1,8 +1,8 @@
 # barec
 
-**An agent for local models: one small C program that gives the model a shell and gets out of the way.**
+**An agent for any OpenAI-compatible model: one small C program that gives the model a shell and gets out of the way.**
 
-barec runs one loop against a local OpenAI-compatible server (llama.cpp's `llama-server`, Ollama, LM Studio). The model
+barec runs one loop against an OpenAI-compatible Chat Completions server, local or hosted. The model
 gets one `bash` tool, a transcript it can edit, and a status line. Everything else is left to the model, or to you and
 your shell. barec is meant to be small, readable and composable: a Unix tool, not a platform.
 
@@ -65,7 +65,8 @@ build above works: NixOS has no `/usr/include`, so the compiler needs the store 
 
 ## Use
 
-Start a model server with tool calling and a context window of at least 128k tokens:
+Point `barec` at an OpenAI-compatible Chat Completions server with tool calling and streaming, local or hosted.
+Use a context window of at least 128k tokens. For a local server, for example:
 
 ```sh
 llama-server -m Qwen3-32B-Q4_K_M.gguf --jinja -c 131072 --port 8080
@@ -110,8 +111,8 @@ available in `config.json` and as `programs.barec.display` on NixOS
 
 The Freehand paper measured the loop with hosted frontier models. With them it beat the first-party harnesses. With
 weaker models, the first-party harnesses did better. barec leaves every decision to the model, so it pays off only when
-the model decides well. Use the largest model you can run with a long context and reliable tool calling. barec itself
-has not been benchmarked.
+the model decides well. Use a model with a long context and reliable tool calling. barec itself has not been
+benchmarked.
 
 ## Security
 

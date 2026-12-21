@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>barec: an agent for local models, in one small C program</title>
-<meta name="description" content="barec gives a local model one bash tool, a transcript it can edit and a status line, and gets out of the way. About 7,000 lines of C. No plugins, no MCP, no framework.">
+<title>barec: an agent for any OpenAI-compatible model, in one small C program</title>
+<meta name="description" content="barec gives any OpenAI-compatible model, local or hosted, one bash tool, a transcript it can edit and a status line, and gets out of the way. About 7,000 lines of C. No plugins, no MCP, no framework.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%232b46c7'/%3E%3Crect x='4' y='3' width='3' height='10' fill='%23f6f3ec'/%3E%3C/svg%3E">
 <style>
 /* One file, no JavaScript, no web fonts, no build step: the page follows the program it describes. */
@@ -277,8 +277,9 @@ footer .wide { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; justify-conte
 <header class="hero">
   <div class="col">
     <h1 class="wordmark">barec<span class="cursor" aria-hidden="true"></span></h1>
-    <p class="lede">An agent for local models. One small C program that gives the model a shell and gets out of the way.</p>
-    <p class="sub">barec runs one loop against the model server on your machine (llama.cpp, Ollama, LM Studio). The model
+    <p class="lede">An agent for any OpenAI-compatible model. One small C program that gives the model a shell
+      and gets out of the way.</p>
+    <p class="sub">barec runs one loop against an OpenAI-compatible Chat Completions server, local or hosted. The model
       gets one <code>bash</code> tool, a transcript it can edit, and a status line. Everything else is left to the model,
       or to you and your shell. It is a Unix tool, not a platform.</p>
 
@@ -596,19 +597,21 @@ xcode-select --install &amp;&amp; brew install readline
 <span class="c"># then barec itself</span>
 git clone https://github.com/alexradunet/barec &amp;&amp; cd barec
 make &amp;&amp; make install PREFIX=~/.local</pre>
-    <p>Start a model server with tool calling and a context window of at least 128k tokens. Then run
+    <p>Point <code>barec</code> at an OpenAI-compatible model server with tool calling, streaming, and a context window
+      of at least 128k tokens, local or hosted. For example, start a local server. Then run
       <code>barec</code> in your project:</p>
 <pre class="code">llama-server -m Qwen3-32B-Q4_K_M.gguf --jinja -c 131072 --port 8080
 cd your/project &amp;&amp; barec</pre>
     <p class="note">For Ollama, use <code>--api-base http://localhost:11434/v1</code> and start it with
       <code>OLLAMA_CONTEXT_LENGTH=131072</code>. LM Studio's server is at <code>http://localhost:1234/v1</code>. If
-      your server needs a key, put it in an environment variable and name it with <code>--api-key-env</code>. barec has
-      no telemetry and talks only to the server you configure.</p>
+      your server needs a key, put it in an environment variable and name it with <code>--api-key-env</code>. For a
+      hosted provider, use its OpenAI-compatible endpoint with <code>--api-base</code> and <code>--model</code>
+      instead. barec has no telemetry and talks only to the server you configure.</p>
 
     <h3>A word on models</h3>
     <p>barec leaves every decision to the model, so it does well only when the model decides well. The Freehand paper
       found this loop beat first-party harnesses with frontier models. With weaker models, the harnesses that decide
-      more did better. Use the largest model you can run that has a long context and reliable tool calling.</p>
+      more did better. Use a model with a long context and reliable tool calling.</p>
 
     <h3>Read on</h3>
     <div class="table-wrap">

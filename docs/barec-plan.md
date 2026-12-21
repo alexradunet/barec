@@ -13,7 +13,7 @@ This plan turns the C port of Freehand into barec, a project of its own whose ap
 | Compaction | None, neither automatic nor typed. |
 | File checkpoints, `/undo`, `/diff` | Removed; use git. |
 | Compatibility with the Python Freehand | Dropped. The C program becomes the reference for its own fixtures. |
-| Model services | Local OpenAI-compatible Chat Completions servers only, detected once per session. |
+| Model services | OpenAI-compatible Chat Completions servers, local or hosted, detected once per session. |
 | Terminal | The scrolling readline prompt; `fzf`, `$EDITOR` and `$PAGER` are run, not linked. |
 | Kept | Skills, the call trace and `trace` command, Markdown export, `doctor`, `check`. |
 | Sessions | A directory each: `config.json`, `transcript.json`, `journal.jsonl` and command outputs. |
