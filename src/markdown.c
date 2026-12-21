@@ -1,6 +1,6 @@
 /* The reply's Markdown as terminal lines: md4c (vendor/) parses, the callbacks here draw. Marks give way to what
    they mean: bold, italic, a colored code span, bullets, a rail beside code and quotes, a table in columns. The
-   interactive look wraps long lines itself so their rails continue; other looks leave wrapping to the terminal.
+   interactive look wraps long lines itself so their indentation continues; other looks leave wrapping to the terminal.
    Without color the structure stays and the styles go. */
 #include "barec.h"
 

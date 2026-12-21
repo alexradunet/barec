@@ -682,36 +682,34 @@ TEST(thinking_and_command_output_can_be_hidden) {
     fake_stop(srv);
 }
 
-TEST(a_color_terminal_marks_the_person_and_the_output) {
+TEST(a_color_terminal_separates_roles_without_rail_glyphs) {
     fake_chat *srv = FAKE("{'reasoning': 'Thinking clearly.', 'content': 'Ok.', 'tool_calls': "
                           "[['bash', {'command': 'echo from-bash'}]]}", "{'content': 'Done.'}");
     trust_with(t_tmp(), srv);
     t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
     t_term *t = TERM_START(&color, "hello there");
     char *shown = t_expect(t, "Done.", 0);
-    EXPECT_CONTAINS(shown, "  \xe2\x96\x8c hello there");
-    EXPECT_CONTAINS(shown, "  \xe2\x94\x8a   Thinking clearly.");
-    EXPECT_CONTAINS(shown, "  \xe2\x94\x82 Ok.");
-    EXPECT_LACKS(shown, "\xe2\x9d\xaf");
-    EXPECT_CONTAINS(shown, "  \xe2\x94\x82 $ echo from-bash");
-    EXPECT_CONTAINS(shown, "  \xe2\x94\x8c from-bash");
-    EXPECT_CONTAINS(shown, "  \xe2\x94\x94 [exit 0");
-    t_expect(t, "  \xe2\x96\x8c ", 0);
+    EXPECT_CONTAINS(shown, "  > hello there");
+    EXPECT_CONTAINS(shown, "      Thinking clearly.");
+    EXPECT_CONTAINS(shown, "    Ok.");
+    EXPECT_CONTAINS(shown, "    $ echo from-bash");
+    EXPECT_CONTAINS(shown, "    from-bash");
+    EXPECT_CONTAINS(shown, "    [exit 0");
+    t_expect(t, "  > ", 0);
     t_send(t, "\x04");
     EXPECT_INT_EQ(t_term_wait(t, 0), 0);
-    EXPECT_LACKS(t_screen(t), "> ");
+    EXPECT_LACKS(t_screen(t), "\xe2\x96\x8c");
+    EXPECT_LACKS(t_screen(t), "\xe2\x94\x8a");
+    EXPECT_LACKS(t_screen(t), "\xe2\x94\x82");
+    EXPECT_LACKS(t_screen(t), "\xe2\x94\x8c");
+    EXPECT_LACKS(t_screen(t), "\xe2\x94\x94");
+    EXPECT_LACKS(t_screen(t), "\xe2\x9d\xaf");
     EXPECT_CONTAINS(t_screen(t), "working\xe2\x80\xa6");
     EXPECT_CONTAINS(t_screen(t), "running\xe2\x80\xa6");
     fake_stop(srv);
 }
 
-static int occurrences(const char *text, const char *needle) {
-    int n = 0;
-    for (const char *p = text; (p = strstr(p, needle)); p += strlen(needle)) n++;
-    return n;
-}
-
-TEST(wrapped_thinking_and_replies_keep_their_rails) {
+TEST(wrapped_thinking_and_replies_keep_their_indentation) {
     fake_chat *srv = FAKE("{'deltas': [{'reasoning_content': 'one '}, {'reasoning_content': 'two '}, "
                           "{'reasoning_content': 'three '}, {'reasoning_content': 'four '}, "
                           "{'reasoning_content': 'five '}, {'reasoning_content': 'six '}, "
@@ -726,32 +724,39 @@ TEST(wrapped_thinking_and_replies_keep_their_rails) {
     trust_with(t_tmp(), srv);
     t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
     t_term *t = TERM_START(&color, NULL);
-    t_expect(t, "  \xe2\x96\x8c ", 0);
+    t_expect(t, "  > ", 0);
     struct winsize ws = {.ws_col = 37, .ws_row = 20};
     REQUIRE(ioctl(t_term_fd(t), TIOCSWINSZ, &ws) == 0);
     t_line(t, "go");
-    char *shown = t_expect_before(t, "\n\n  \xe2\x96\x8c ", 0);
-    EXPECT_INT_EQ(occurrences(shown, "  \xe2\x94\x8a   "), 2);
-    EXPECT_INT_EQ(occurrences(shown, "  \xe2\x94\x82 "), 2);
+    char *shown = t_expect_before(t, "\n\n  > ", 0);
+    EXPECT_CONTAINS(shown, "      one two three four five six");
+    EXPECT_CONTAINS(shown, "      seven eight nine ten");
+    EXPECT_CONTAINS(shown, "    one two three four five six seven");
+    EXPECT_CONTAINS(shown, "    eight nine ten");
     EXPECT_LACKS(shown, "\neight");
-    t_expect(t, "  \xe2\x96\x8c ", 0);
+    EXPECT_LACKS(shown, "\xe2\x94\x8a");
+    EXPECT_LACKS(shown, "\xe2\x94\x82");
+    t_expect(t, "  > ", 0);
 
     t_line(t, "/markdown off");
     t_expect(t, "Replies are shown as the model wrote them.", 0);
-    t_expect(t, "  \xe2\x96\x8c ", 0);
+    t_expect(t, "  > ", 0);
     t_line(t, "again");
-    shown = t_expect_before(t, "\n\n  \xe2\x96\x8c ", 0);
-    EXPECT_INT_EQ(occurrences(shown, "  \xe2\x94\x82 "), 2);
+    shown = t_expect_before(t, "\n\n  > ", 0);
+    EXPECT_CONTAINS(shown, "    one two three four five six seven");
+    EXPECT_CONTAINS(shown, "    eight nine ten");
     EXPECT_LACKS(shown, "\neight");
-    t_expect(t, "  \xe2\x96\x8c ", 0);
+    EXPECT_LACKS(shown, "\xe2\x94\x82");
+    t_expect(t, "  > ", 0);
 
     ws.ws_col = 10;                                  /* fresh-row indentation survives a hard wrap */
     REQUIRE(ioctl(t_term_fd(t), TIOCSWINSZ, &ws) == 0);
     t_line(t, "narrow");
-    shown = t_expect_before(t, "\n\n  \xe2\x96\x8c ", 0);
-    EXPECT_CONTAINS(shown, "  \xe2\x94\x82   abcd");
-    EXPECT_INT_EQ(occurrences(shown, "  \xe2\x94\x82 "), 2);
-    t_expect(t, "  \xe2\x96\x8c ", 0);
+    shown = t_expect_before(t, "\n\n  > ", 0);
+    EXPECT_CONTAINS(shown, "      abcd");
+    EXPECT_CONTAINS(shown, "    ef");
+    EXPECT_LACKS(shown, "\xe2\x94\x82");
+    t_expect(t, "  > ", 0);
     t_send(t, "\x04");
     EXPECT_INT_EQ(t_term_wait(t, 0), 0);
     fake_stop(srv);

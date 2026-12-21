@@ -32,11 +32,11 @@ static const Palette PALETTES[] = {
 #define RAIL_MID "\xe2\x94\x82 "    /* │ */
 #define RAIL_LAST "\xe2\x94\x94 "   /* └ */
 #define RAIL_ONE "\xe2\x80\xba "    /* › */
-#define THINK_MARK "\xe2\x94\x8a "  /* ┊ */
+#define THINK_MARK "\xe2\x94\x8a "  /* ┊, outside the interactive display */
 #define THINK_INSET "  "             /* extra reasoning inset in the interactive display */
 #define REPLY_MARK "\xe2\x9d\xaf "  /* ❯, outside the interactive display */
-#define REPLY_RAIL "\xe2\x94\x82 "  /* │, the quiet interactive reply rail */
-#define USER_MARK "\xe2\x96\x8c"    /* ▌ */
+#define USER_MARK "\xe2\x96\x8c"    /* ▌, outside the interactive display */
+#define ROLE_PAD "  "                /* ordinary spaces: role separation must not add copyable glyphs */
 
 static int pick_theme(void) {
     const char *term = getenv("TERM"), *colorterm = getenv("COLORTERM"), *fgbg = getenv("COLORFGBG");
@@ -225,7 +225,8 @@ char *render_user_mark(const Renderer *r, bool for_readline) {
     if (!r->color) return xstrdup("> ");
     /* readline counts what is between \001 and \002 as taking no room on the screen */
     const char *open = for_readline ? "\001" : "", *close = for_readline ? "\002" : "";
-    return fmt("%s\033[%sm%s" USER_MARK "%s\033[0m%s ", open, pal(r)->user, close, open, close);
+    const char *mark = r->gutter > 0 ? ">" : USER_MARK;
+    return fmt("%s\033[%sm%s%s%s\033[0m%s ", open, pal(r)->user, close, mark, open, close);
 }
 
 char *kfmt(double n) {
@@ -323,7 +324,7 @@ static void md_draw(Renderer *r, size_t n) {
     r->md.len -= n;
     r->md_scan = r->md_scan > n ? r->md_scan - n : 0;
     int cols = columns(r);
-    const char *mark = r->color ? (r->gutter > 0 ? REPLY_RAIL : REPLY_MARK) : NULL;
+    const char *mark = r->color ? (r->gutter > 0 ? ROLE_PAD : REPLY_MARK) : NULL;
     MdLook look = {.color = r->color, .accent = pal(r)->chrome, .rail = pal(r)->rail,
                    .base = r->color ? pal(r)->reply : NULL, .mark = mark, .width = cols,
                    .gutter = r->color ? r->gutter : 0, .wrap = r->color && r->gutter > 0 ? cols : 0};
@@ -397,15 +398,16 @@ static void raw_prefix(Renderer *r, bool thinking) {
     outer_gutter(r);
     r->col += r->color ? r->gutter : 0;
     if (thinking && r->color) {
-        fprintf(r->out, "\033[%sm" THINK_MARK "\033[0;2;3m", pal(r)->rail);
-        r->col += (int)utf8_len(THINK_MARK);
+        const char *mark = r->gutter > 0 ? ROLE_PAD : THINK_MARK;
+        fprintf(r->out, "\033[%sm%s\033[0;2;3m", pal(r)->rail, mark);
+        r->col += (int)utf8_len(mark);
         if (r->gutter > 0) {
             fputs(THINK_INSET, r->out);
             r->col += (int)utf8_len(THINK_INSET);
         }
     } else if (!thinking && r->color && r->gutter > 0) {
-        fprintf(r->out, "\033[0;%sm" REPLY_RAIL "\033[0m", pal(r)->reply);
-        r->col += (int)utf8_len(REPLY_RAIL);
+        fprintf(r->out, "\033[0;%sm%s\033[0m", pal(r)->reply, ROLE_PAD);
+        r->col += (int)utf8_len(ROLE_PAD);
     }
 }
 
@@ -418,7 +420,10 @@ static void raw_newline(Renderer *r, bool reset) {
 
 static void raw_write(Renderer *r, const char *text, size_t n) {
     if (!n) return;
+    bool reply_color = !r->thinking && r->color && r->gutter > 0;
+    if (reply_color) fprintf(r->out, "\033[0;%sm", pal(r)->reply);
     fwrite(text, 1, n, r->out);
+    if (reply_color) fputs("\033[0m", r->out);
     r->col += (int)utf8_nlen(text, n);
     r->midline = true;
 }
@@ -451,8 +456,7 @@ static void raw_exact(Renderer *r, const char *text, size_t len, bool thinking, 
 }
 
 static int raw_indent(const Renderer *r, bool thinking) {
-    return r->gutter + (int)utf8_len(thinking ? THINK_MARK : REPLY_RAIL) +
-           (thinking ? (int)utf8_len(THINK_INSET) : 0);
+    return r->gutter + (int)utf8_len(ROLE_PAD) + (thinking ? (int)utf8_len(THINK_INSET) : 0);
 }
 
 /* Draw pending spaces and one complete word. From a continuing row, a word that fits on a fresh row moves there
@@ -575,6 +579,7 @@ static void show_row(Renderer *r, const Row *row, size_t at, size_t n, size_t wi
     } else {
         const Palette *p = pal(r);
         const char *rail = n == 1 ? RAIL_ONE : at == 0 ? RAIL_FIRST : at + 1 == n ? RAIL_LAST : RAIL_MID;
+        if (r->gutter > 0) rail = ROLE_PAD;
         const char *style = row->kind == LINE_ADD    ? p->add
                             : row->kind == LINE_DEL  ? p->del
                             : row->kind == LINE_HUNK ? p->chrome
@@ -648,7 +653,7 @@ void render_event(void *ctx, const char *kind, const cJSON *data) {
         char *cut = utf8_clip(text, 200);
         if (r->color) {
             outer_gutter(r);
-            if (r->gutter > 0) fprintf(r->out, "\033[2;%sm%s\033[0m", pal(r)->tool, RAIL_MID);
+            if (r->gutter > 0) fprintf(r->out, "\033[2;%sm%s\033[0m", pal(r)->tool, ROLE_PAD);
             fprintf(r->out, "\033[1;%sm$\033[0m %s%s\n", pal(r)->tool, cut, more ? " \xe2\x80\xa6" : "");
         } else fprintf(r->out, "$ %s%s\n", cut, more ? " \xe2\x80\xa6" : "");
         render_shown(r);
