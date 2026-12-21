@@ -78,6 +78,15 @@
       nixosModules.default = { pkgs, lib, config, ... }:
         let
           cfg = config.programs.barec;
+          installedPackage =
+            if cfg.memoryDir == null then cfg.package
+            else pkgs.runCommand "barec-memory-dir"
+              { nativeBuildInputs = [ pkgs.makeWrapper ]; inherit (cfg.package) meta; }
+              ''
+                mkdir -p $out/bin
+                makeWrapper ${lib.getExe cfg.package} $out/bin/barec \
+                  --set BAREC_MEMORY_DIR ${lib.escapeShellArg cfg.memoryDir}
+              '';
         in
         {
           options.programs.barec = {
@@ -89,9 +98,15 @@
                 "inputs.barec.packages.<system>.barec";
               description = "The barec package to install system-wide.";
             };
+            memoryDir = lib.mkOption {
+              type = lib.types.nullOr lib.types.path;
+              default = null;
+              example = lib.literalExpression ''"/myno/memory"'';
+              description = "Absolute runtime path for Barec memory. Null keeps config_dir()/memory.";
+            };
           };
           config = lib.mkIf cfg.enable {
-            environment.systemPackages = [ cfg.package ];
+            environment.systemPackages = [ installedPackage ];
           };
         };
     };

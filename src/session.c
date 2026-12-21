@@ -776,14 +776,19 @@ bool project_files_present(const char *cwd) {
     return any;
 }
 
-/* A file of the person's config folder, if it is there. These come from the person, so trust does not gate them. */
-static void home_file(const char *rel, const char *tag, strlist *files, strlist *tags) {
-    char *home = config_dir(), *path = path_join(home, rel);
+/* A file of one of the person's folders, if it is there. These come from the person, so trust does not gate them. */
+static void dir_file(const char *dir, const char *rel, const char *tag, strlist *files, strlist *tags) {
+    char *path = path_join(dir, rel);
     if (is_file(path)) {
         sl_add(files, path);
         sl_add(tags, tag);
     }
     free(path);
+}
+
+static void home_file(const char *rel, const char *tag, strlist *files, strlist *tags) {
+    char *home = config_dir();
+    dir_file(home, rel, tag, files, tags);
     free(home);
 }
 
@@ -805,7 +810,9 @@ char *context_block(const char *cwd, bool project) {
         project_files(cwd, &files);
         for (size_t i = before; i < files.n; i++) sl_add(&tags, "project_instructions");
     }
-    home_file("memory/MEMORY.md", "memory", &files, &tags);
+    char *memory = memory_dir();
+    dir_file(memory, "MEMORY.md", "memory", &files, &tags);
+    free(memory);
     for (size_t i = 0; i < files.n; i++) {
         char *text = read_text(files.v[i], 0);
         if (!text) continue;

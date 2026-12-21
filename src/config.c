@@ -28,6 +28,17 @@ char *config_dir(void) {
     return barec_dir("XDG_CONFIG_HOME", ".config");
 }
 
+/* The model's memory: $BAREC_MEMORY_DIR exactly, when it is set to a nonempty absolute path (a relative or empty
+   value counts as unset, and BAREC_HOME does not override an explicit memory dir), else config_dir()/memory. Not
+   created until the model writes to it. */
+char *memory_dir(void) {
+    const char *named = getenv("BAREC_MEMORY_DIR");
+    if (named && *named == '/') return xstrdup(named);
+    char *home = config_dir(), *out = path_join(home, "memory");
+    free(home);
+    return out;
+}
+
 /* What the program writes: sessions. Sessions under it are written with the default umask: the directory keeps other
    accounts out. */
 char *state_dir(void) {

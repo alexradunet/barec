@@ -135,7 +135,8 @@ model for no progress updates and reminds it of nothing: it says what it wants t
 The first message of a session carries the environment (cwd, OS, shell, date, git root), your
 `~/.config/barec/SOUL.md` and `~/.config/barec/AGENTS.md` if you keep them, every `AGENTS.md` from the repository root
 down to the current directory (`CLAUDE.md` where a directory has no `AGENTS.md`), the model's memory index
-`~/.config/barec/memory/MEMORY.md` if there is one, and one line per skill. Each file is cut at 40,000 characters.
+`MEMORY.md` (by default `~/.config/barec/memory/MEMORY.md`) if there is one, and one line per skill. Each file is cut
+at 40,000 characters.
 After each step the harness appends one status line to the transcript: turn,
 context size, tokens and elapsed time (`status_line` in a session's config.json turns it off).
 
@@ -171,7 +172,7 @@ the model keep a running summary at the head of `transcript.json` and fold finis
 `barec fold TRANSCRIPT N SUMMARY_FILE` (`-` for stdin), which cuts only after turn N's status line. barec writes it to
 `~/.local/state/barec/builtin-skills/context/SKILL.md` for the model to read. A skill of yours or of the project named
 `context` replaces it; one with `disable-model-invocation: true` turns it off.
-[memory](../skills/memory/SKILL.md) has the model keep facts that later sessions need in `~/.config/barec/memory/`
+[memory](../skills/memory/SKILL.md) has the model keep facts that later sessions need in the memory folder
 (see [Persona and memory](#persona-and-memory)); a skill named `memory` replaces it in the same way.
 
 ## Persona and memory
@@ -189,7 +190,9 @@ The model can rewrite it for you: ask it to. A mode for one session is a file yo
 (`@~/.config/barec/personas/teacher.md`), not a setting.
 
 `~/.config/barec/memory/` is the model's long-term memory: Markdown files, one fact per file, and an index,
-`MEMORY.md`, that goes into the first message of every session. The model writes them with the shell when the
+`MEMORY.md`, that goes into the first message of every session. `BAREC_MEMORY_DIR`, set to a nonempty absolute path,
+moves the folder alone to exactly that path (a relative or empty value counts as unset); `SOUL.md`, `AGENTS.md`,
+`skills/` and the sessions stay where they are. The model writes them with the shell when the
 `memory` skill says to: corrections, preferences, decisions and facts a later session would otherwise have to find
 out again. The other files are read only when the model opens them. They are plain files: read, edit, delete or
 commit them as you like. To tidy them up now and then, run a session for it:
@@ -277,7 +280,8 @@ See the [security model](security.md).
 | `~/.local/state/barec/sessions/` | one directory per session: config, transcript, state, outputs ([sessions.md](sessions.md)) |
 | `~/.local/state/barec/builtin-skills/` | the built-in skills, written from the binary for the model to read |
 
-`XDG_CONFIG_HOME` and `XDG_STATE_HOME` move the two folders; `BAREC_HOME` puts all of it in one folder. See
+`XDG_CONFIG_HOME` and `XDG_STATE_HOME` move the two folders; `BAREC_HOME` puts all of it in one folder;
+`BAREC_MEMORY_DIR` (an absolute path) moves the memory folder alone. See
 [config.md](config.md). `barec sessions rm` deletes a session for good.
 
 ## Left out

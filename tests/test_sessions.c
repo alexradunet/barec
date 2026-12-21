@@ -78,6 +78,129 @@ TEST(xdg_folders_hold_config_and_state_apart) {
     fake_stop(srv);
 }
 
+/* ---- the memory folder ----------------------------------------------------------------------------------------- */
+TEST(memory_dir_defaults_to_the_config_folder) {
+    unsetenv("BAREC_MEMORY_DIR");
+    char *want = path_join(t_home(), "memory"), *d = memory_dir();   /* isolate() sets BAREC_HOME to t_home() */
+    EXPECT_STR_EQ(d, want);
+    free(d);
+    free(want);
+    char *other = t_path("other-home");
+    setenv("BAREC_HOME", other, 1);
+    want = path_join(other, "memory");
+    d = memory_dir();
+    EXPECT_STR_EQ(d, want);                             /* the default follows config_dir() */
+    free(d);
+    free(want);
+    free(other);
+}
+
+TEST(memory_dir_takes_an_absolute_barec_memory_dir_exactly) {
+    char *home = t_path("other-home"), *abs = t_path("elsewhere/memory"), *def = path_join(home, "memory");
+    setenv("BAREC_HOME", home, 1);
+    setenv("BAREC_MEMORY_DIR", abs, 1);
+    char *d = memory_dir();
+    EXPECT_STR_EQ(d, abs);                              /* BAREC_HOME does not override it */
+    free(d);
+    setenv("BAREC_MEMORY_DIR", "relative/dir", 1);
+    d = memory_dir();
+    EXPECT_STR_EQ(d, def);                              /* a relative value counts as unset */
+    free(d);
+    setenv("BAREC_MEMORY_DIR", "", 1);
+    d = memory_dir();
+    EXPECT_STR_EQ(d, def);                              /* an empty value counts as unset */
+    free(d);
+    free(def);
+    free(abs);
+    free(home);
+}
+
+TEST(barec_memory_dir_loads_the_index_from_there_and_nothing_else_moves) {
+    char *mem = t_path("elsewhere/memory");
+    write_at(mem, "MEMORY.md", "- [Tabs](tabs.md): from the override\n");
+    write_at(t_home(), "memory/MEMORY.md", "- [Wrong](wrong.md): from the default\n");
+    write_at(t_home(), "SOUL.md", "Blunt, brief.\n");
+    write_at(t_home(), "AGENTS.md", "Always answer briefly.\n");
+    write_at(t_home(), "config.json", "{\"model\": \"from-config\"}");
+    char *mine = path_join(t_home(), "skills");
+    skill(mine, "notes", "description: \"Keep notes\"");
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    char *m = fmt("BAREC_MEMORY_DIR=%s", mem);
+    t_opts opts = {.env = (const char *const[]){m, NULL}};
+    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+    const char *first = first_message(srv, 0);
+    char *tag = fmt("<memory path=\"%s/MEMORY.md\">\n- [Tabs](tabs.md): from the override\n</memory>", mem);
+    EXPECT_CONTAINS(first, tag);
+    EXPECT_LACKS(first, "from the default");
+    char *soul = fmt("<persona path=\"%s/SOUL.md\">", t_home());
+    char *agents = fmt("<user_instructions path=\"%s/AGENTS.md\">", t_home());
+    char *note = fmt("- notes: Keep notes (%s/skills/notes/SKILL.md)", t_home());
+    EXPECT_CONTAINS(first, soul);                       /* the config folder stays put */
+    EXPECT_CONTAINS(first, agents);
+    EXPECT_CONTAINS(first, note);                       /* and so do its skills */
+    EXPECT_STR_EQ(jstr(fake_request(srv, 0), "model"), "from-config");   /* and its config.json is read */
+    char *d = t_last_session();
+    REQUIRE(d);                                         /* sessions stay under the state folder */
+    free(d);
+    free(tag);
+    free(soul);
+    free(agents);
+    free(note);
+    free(mine);
+    free(m);
+    fake_stop(srv);
+}
+
+TEST(barec_memory_dir_works_alongside_barec_home) {
+    char *home = t_path("portable"), *mem = t_path("elsewhere/memory");
+    write_at(mem, "MEMORY.md", "- [Tabs](tabs.md): from the override\n");
+    write_at(home, "memory/MEMORY.md", "- [Wrong](wrong.md): from BAREC_HOME\n");
+    write_at(home, "SOUL.md", "Blunt, brief.\n");
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    char *h = fmt("BAREC_HOME=%s", home), *m = fmt("BAREC_MEMORY_DIR=%s", mem);
+    t_opts opts = {.env = (const char *const[]){h, m, NULL}};
+    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+    const char *first = first_message(srv, 0);
+    char *tag = fmt("<memory path=\"%s/MEMORY.md\">\n- [Tabs](tabs.md): from the override", mem);
+    EXPECT_CONTAINS(first, tag);
+    EXPECT_LACKS(first, "from BAREC_HOME");
+    char *soul = fmt("<persona path=\"%s/SOUL.md\">", home);
+    EXPECT_CONTAINS(first, soul);
+    char *sessions = fmt("%s/sessions", home), *names = t_names(sessions);
+    REQUIRE(*names && !strchr(names, ','));             /* the session landed under this BAREC_HOME */
+    char *transcript = fmt("%s/%s/transcript.json", sessions, names);
+    EXPECT(is_file(transcript));
+    char *wrong = fmt("%s/sessions", t_home());
+    EXPECT(!path_exists(wrong));
+    free(transcript);
+    free(wrong);
+    free(names);
+    free(sessions);
+    free(soul);
+    free(tag);
+    free(h);
+    free(m);
+    free(home);
+    free(mem);
+    fake_stop(srv);
+}
+
+TEST(barec_memory_dir_relative_or_empty_keeps_the_default) {
+    write_at(t_home(), "memory/MEMORY.md", "- [Tabs](tabs.md): from the default\n");
+    const char *values[] = {"relative/dir", ""};
+    for (size_t i = 0; i < 2; i++) {
+        fake_chat *srv = FAKE("{'content': 'ok'}");
+        char *m = fmt("BAREC_MEMORY_DIR=%s", values[i]);
+        t_opts opts = {.env = (const char *const[]){m, NULL}};
+        EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+        char *tag = fmt("<memory path=\"%s/memory/MEMORY.md\">\n- [Tabs](tabs.md): from the default", t_home());
+        EXPECT_CONTAINS(first_message(srv, 0), tag);
+        free(tag);
+        free(m);
+        fake_stop(srv);
+    }
+}
+
 /* ---- the first message ----------------------------------------------------------------------------------------- */
 TEST(context_block_is_recorded_in_a_trusted_project) {
     char *repo = project(), *cwd = path_join(repo, "pkg/deep");

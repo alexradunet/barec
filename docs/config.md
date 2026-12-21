@@ -9,13 +9,17 @@ readable by your account only (mode 0700). Nothing is read from `~/.freehand`.
 | config `config.json` | your settings: the defaults of new sessions, trusted folders |
 | config `SOUL.md` | the model's persona: voice and stance, given to it at the start of every session |
 | config `AGENTS.md` | your own instructions, given to the model at the start of every session |
-| config `memory/` | the model's memory; its index `MEMORY.md` is given to it at the start of every session |
+| config `memory/` | the model's memory; index `MEMORY.md` in every first message (moved by `BAREC_MEMORY_DIR`) |
 | config `skills/` | your skills (see [Skills](usage.md#skills)) |
 | state `sessions/` | one directory per session |
 | state `builtin-skills/` | the skills built into the binary, rewritten when they differ from its copy |
 
 If `BAREC_HOME` is set, all of the above lives directly in that one folder instead (`$BAREC_HOME/config.json`,
 `$BAREC_HOME/sessions/`, ...) and the XDG variables are ignored. The tests, containers and benchmark runs use it.
+
+`BAREC_MEMORY_DIR`, when set to a nonempty absolute path, moves the memory folder alone to exactly that path; a
+relative or empty value counts as unset. It wins over `BAREC_HOME` for the memory folder only: `config.json`,
+`SOUL.md`, `AGENTS.md`, `skills/` and the sessions stay where they are.
 
 ## `config.json`
 
@@ -122,6 +126,7 @@ keys above it takes the following; they are not read from your config.json, so c
 |---|---|
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | where the config and state folders are, when they are absolute paths |
 | `BAREC_HOME` | one folder for config and state together, instead of the two XDG folders |
+| `BAREC_MEMORY_DIR` | the memory folder, when an absolute path (relative or empty: unset); default config `memory/` |
 | the variable named by `api_key_env` | the server's API key |
 | `VISUAL`, `EDITOR` | the editor `/edit` opens (`vi` without either) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | read by libcurl |

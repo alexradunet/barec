@@ -183,9 +183,12 @@ cJSON *http_get_json(const char *url, const char *bearer, double timeout_s, char
 double parse_retry_after(const char *value);                    /* whole seconds only; -1 when absent */
 
 /* ---- config.c -------------------------------------------------------------------------------------------------- */
-char *config_dir(void);   /* config.json, SOUL.md, AGENTS.md, skills/, memory/ */
+char *config_dir(void);   /* config.json, SOUL.md, AGENTS.md, skills/ */
 char *state_dir(void);    /* sessions/, builtin-skills/ */
 char *sessions_dir(void);
+/* The model's memory (MEMORY.md and its files): $BAREC_MEMORY_DIR when set to a nonempty absolute path, else
+   config_dir()/memory; a relative or empty BAREC_MEMORY_DIR counts as unset. */
+char *memory_dir(void);
 /* The person's config.json: {} when absent; NULL with *error set when it cannot be used. */
 cJSON *read_settings(char **error);
 cJSON *load_settings(void);
