@@ -72,20 +72,18 @@ Every setting is in [config.md](config.md).
 ## In a session
 
 The interactive session is a line-based prompt (readline) in a terminal that scrolls: there is no full-screen view.
-Above the prompt you see the model's reply as it streams (its reasoning dimmed, when the server sends it), a line
-`$ command` for each command it runs followed by the last six lines of the output (all of it is in the session's
-`log/outputs/`), a line when the transcript was edited, and retries. One blank line separates what you sent, the
-reasoning, the reply and each command. `/stats` adds a dim line after each turn with the model, the context used (of
-the window, when known) and the session's tokens; `/status` shows them at any time.
+Above the prompt you see the model's reply as it streams (its reasoning dimmed, when the server sends it), a line for
+each command it runs followed by the last six lines of the output (all of it is in the session's `log/outputs/`), a
+line when the transcript was edited, and retries. One blank line separates what you sent, the reasoning, the reply and
+each command. `/stats` adds a dim line after each turn with the model, the context used (of the window, when known) and
+the session's tokens; `/status` shows them at any time.
 
-On a terminal with color (not `NO_COLOR`, not `TERM=dumb`), a colored `>` prompt marks your input, thinking is dim and
-italic with extra indentation, replies use their own text color, and commands use the tool color above dim, indented
-output. Blank lines, ordinary padding and short dim rules between turns separate the roles. The rules are underlined
-spaces, so copied text gets whitespace rather than decorative glyphs. Interactive color output has a one-space left
-gutter, including on metadata and every line of multiline output; raw replies (`/markdown off`) get the same padding
-and text color as formatted ones. Thinking, replies and list continuations wrap at the terminal's width with their
-indentation repeated, rather than leaving wrapped text at the left margin. Plain output, `NO_COLOR` and headless runs
-keep their original layout. A command's output is cut to the terminal's width.
+On a terminal with color (not `NO_COLOR`, not `TERM=dumb`), the interactive display keeps the conversation at the left
+margin: your prompt is `> `, reasoning is dim and italic, replies keep their own color, commands are labeled
+`[bash] command`, and command output is indented two spaces. Blank lines alone separate roles; there are no decorative
+role rails or separator rules to end up in copied text. Markdown's own markers, such as bullets and quote rails, remain.
+Long reply lines wrap naturally at the terminal's edge. Plain output, `NO_COLOR` and headless runs keep their original
+layout. A command's output is cut to the terminal's width.
 Output that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a
 `diff --git` line, as `git diff` prints) shows added lines green and removed ones red. While the model works, a dim
 spinner with `working…`, `thinking…` (when reasoning is hidden) or `running…` (while a command runs) holds the last

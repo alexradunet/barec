@@ -33,11 +33,8 @@ static const Palette PALETTES[] = {
 #define RAIL_LAST "\xe2\x94\x94 "   /* └ */
 #define RAIL_ONE "\xe2\x80\xba "    /* › */
 #define THINK_MARK "\xe2\x94\x8a "  /* ┊, outside the interactive display */
-#define THINK_INSET " "              /* extra reasoning inset in the interactive display */
 #define REPLY_MARK "\xe2\x9d\xaf "  /* ❯, outside the interactive display */
 #define USER_MARK "\xe2\x96\x8c"    /* ▌, outside the interactive display */
-#define ROLE_PAD " "                 /* ordinary spaces: role separation must not add copyable glyphs */
-#define SEPARATOR_WIDTH 12
 
 static int pick_theme(void) {
     const char *term = getenv("TERM"), *colorterm = getenv("COLORTERM"), *fgbg = getenv("COLORFGBG");
@@ -60,18 +57,10 @@ static const Palette *pal(const Renderer *r) {
     return &PALETTES[r->theme >= 0 && r->theme < 3 ? r->theme : 0];
 }
 
-/* The interactive display gets a small outer margin. Blank lines stay empty, and pipes, NO_COLOR and headless runs
-   keep their original bytes. */
-static void outer_gutter(Renderer *r) {
-    if (!r->color) return;
-    for (int i = 0; i < r->gutter; i++) fputc(' ', r->out);
-}
-
 void render_write(Renderer *r, const char *text) {
     for (const char *p = text; *p;) {
         const char *nl = strchr(p, '\n');
         size_t len = nl ? (size_t)(nl - p) : strlen(p);
-        if (len && !r->midline) outer_gutter(r);
         if (len) fwrite(p, 1, len, r->out);
         r->midline = len != 0;
         if (!nl) break;
@@ -105,7 +94,6 @@ static void draw_busy(Renderer *r) {
     if (took >= 60) snprintf(elapsed, sizeof elapsed, " %dm %02ds", (int)took / 60, (int)took % 60);
     else if (took >= SHOW_ELAPSED_S) snprintf(elapsed, sizeof elapsed, " %ds", (int)took);
     fputc('\r', r->out);
-    outer_gutter(r);
     fprintf(r->out, "\033[2m%s %s%s\033[0m\033[K", frame, r->busy, elapsed);
     fflush(r->out);
 }
@@ -146,9 +134,8 @@ void render_stop(Renderer *r) {
         spin_started = spin_stop = false;
     }
     if (spin_r == r) spin_r = NULL;
-    if (r->md.len || r->raw.len) render_close_line(r);         /* stopping must not drop the last held-back text */
+    if (r->md.len) render_close_line(r);                 /* stopping must not drop the last held-back text */
     sb_free(&r->md);
-    sb_free(&r->raw);
 }
 
 static void unbusy(Renderer *r) {
@@ -169,23 +156,18 @@ void render_busy(Renderer *r, const char *label) {
     r->busy = label;
     if (r->animate) draw_busy(r);
     else {
-        outer_gutter(r);
         fprintf(r->out, "\033[2m%s\033[0m", label);
     }
     fflush(r->out);
     pthread_mutex_unlock(&spin_lock);
 }
 
-static void raw_flush(Renderer *r);
-
 void render_close_line(Renderer *r) {
     render_markdown_flush(r);
     unbusy(r);
-    raw_flush(r);
     if (r->midline) fputs(r->color && r->thinking ? "\033[0m\n" : "\n", r->out);
     if (r->midline) r->newlines = 1;
     r->midline = r->thinking = false;
-    r->col = 0;
     fflush(r->out);
 }
 
@@ -226,7 +208,7 @@ char *render_user_mark(const Renderer *r, bool for_readline) {
     if (!r->color) return xstrdup("> ");
     /* readline counts what is between \001 and \002 as taking no room on the screen */
     const char *open = for_readline ? "\001" : "", *close = for_readline ? "\002" : "";
-    const char *mark = r->gutter > 0 ? ">" : USER_MARK;
+    const char *mark = r->interactive ? ">" : USER_MARK;
     return fmt("%s\033[%sm%s%s%s\033[0m%s ", open, pal(r)->user, close, mark, open, close);
 }
 
@@ -325,12 +307,11 @@ static void md_draw(Renderer *r, size_t n) {
     r->md.len -= n;
     r->md_scan = r->md_scan > n ? r->md_scan - n : 0;
     int cols = columns(r);
-    const char *mark = r->color ? (r->gutter > 0 ? ROLE_PAD : REPLY_MARK) : NULL;
+    const char *mark = r->color && !r->interactive ? REPLY_MARK : NULL;
     MdLook look = {.color = r->color, .accent = pal(r)->chrome, .rail = pal(r)->rail,
-                   .base = r->color ? pal(r)->reply : NULL, .mark = mark, .width = cols,
-                   .gutter = r->color ? r->gutter : 0, .wrap = r->color && r->gutter > 0 ? cols : 0};
-    int reserved = (look.mark ? (int)utf8_len(look.mark) : 0) + look.gutter;
-    if (cols > reserved) look.width = cols - reserved;   /* the mark and gutter take the first columns */
+                   .base = r->color ? pal(r)->reply : NULL, .mark = mark, .width = cols};
+    int reserved = look.mark ? (int)utf8_len(look.mark) : 0;
+    if (cols > reserved) look.width = cols - reserved;   /* the mark takes the first columns */
     char *out = markdown_render(text, n, &look);
     if (*out) {
         r->md_drawing = true;       /* what begin_block closes is the line before, not the rest of this text */
@@ -395,143 +376,31 @@ static void md_feed(Renderer *r, const char *delta) {
     if (cut) md_draw(r, cut);
 }
 
-static void raw_prefix(Renderer *r, bool thinking) {
-    outer_gutter(r);
-    r->col += r->color ? r->gutter : 0;
-    if (thinking && r->color) {
-        const char *mark = r->gutter > 0 ? ROLE_PAD : THINK_MARK;
-        fprintf(r->out, "\033[%sm%s\033[0;2;3m", pal(r)->rail, mark);
-        r->col += (int)utf8_len(mark);
-        if (r->gutter > 0) {
-            fputs(THINK_INSET, r->out);
-            r->col += (int)utf8_len(THINK_INSET);
-        }
-    } else if (!thinking && r->color && r->gutter > 0) {
-        fprintf(r->out, "\033[0;%sm%s\033[0m", pal(r)->reply, ROLE_PAD);
-        r->col += (int)utf8_len(ROLE_PAD);
-    }
-}
-
-static void raw_newline(Renderer *r, bool reset) {
-    if (reset) fputs("\033[0m\n", r->out);
-    else fputc('\n', r->out);
-    r->midline = false;
-    r->col = 0;
-}
-
-static void raw_write(Renderer *r, const char *text, size_t n) {
-    if (!n) return;
-    bool reply_color = !r->thinking && r->color && r->gutter > 0;
+static void raw_write(Renderer *r, const char *text, size_t len, bool thinking) {
+    if (!len) return;
+    bool reply_color = !thinking && r->color && r->interactive;
     if (reply_color) fprintf(r->out, "\033[0;%sm", pal(r)->reply);
-    fwrite(text, 1, n, r->out);
+    fwrite(text, 1, len, r->out);
     if (reply_color) fputs("\033[0m", r->out);
-    r->col += (int)utf8_nlen(text, n);
-    r->midline = true;
 }
 
-/* Without a known width the older line walk keeps its bytes, including in plain and headless runs. */
-static void raw_line(Renderer *r, const char *text, size_t len, bool thinking, bool continuing) {
-    if (!continuing) r->col = 0;
-    if (!continuing && (len || r->gutter == 0)) raw_prefix(r, thinking);
-    raw_write(r, text, len);
-}
-
-/* Hard-wrap a word too long for a fresh row. Complete words take the word-aware path below instead. */
-static void raw_exact(Renderer *r, const char *text, size_t len, bool thinking, int wrap) {
-    while (len) {
-        if (r->col >= wrap && r->midline) {
-            raw_newline(r, thinking && r->color);
-            raw_prefix(r, thinking);
-        }
-        int room = wrap - r->col;
-        if (room < 1) room = 1;
-        size_t n = utf8_noffset(text, len, (size_t)room);
-        raw_write(r, text, n);
-        text += n;
-        len -= n;
-        if (len) {
-            raw_newline(r, thinking && r->color);
-            raw_prefix(r, thinking);
-        }
-    }
-}
-
-static int raw_indent(const Renderer *r, bool thinking) {
-    return r->gutter + (int)utf8_len(ROLE_PAD) + (thinking ? (int)utf8_len(THINK_INSET) : 0);
-}
-
-/* Draw pending spaces and one complete word. From a continuing row, a word that fits on a fresh row moves there
-   whole and its break spaces stay behind. Fresh-row indentation is preserved; trailing spaces are dropped. */
-static void raw_flush_word(Renderer *r, bool thinking, int wrap) {
-    size_t lead = r->raw.s ? strspn(r->raw.s, " ") : 0, word = r->raw.len - lead;
-    if (!word) {
-        r->raw.len = 0;
-        if (r->raw.s) r->raw.s[0] = 0;
-        return;
-    }
-    if (!r->col) raw_prefix(r, thinking);
-    int room = wrap - r->col, fresh = wrap - raw_indent(r, thinking);
-    if (fresh < 1) fresh = 1;
-    int cols = (int)utf8_nlen(r->raw.s + lead, word);
-    if (r->midline && cols <= fresh && (int)lead + cols > room) {
-        raw_newline(r, thinking && r->color);
-        raw_prefix(r, thinking);
-        raw_write(r, r->raw.s + lead, word);
-    } else {
-        raw_exact(r, r->raw.s, r->raw.len, thinking, wrap);
-    }
-    r->raw.len = 0;
-    r->raw.s[0] = 0;
-}
-
-static void raw_flush(Renderer *r) {
-    if (!r->raw.len) return;
-    int wrap = r->color && r->gutter > 0 ? columns(r) : 0;
-    if (wrap > 0) raw_flush_word(r, r->thinking, wrap);
-    else {
-        raw_line(r, r->raw.s, r->raw.len, r->thinking, r->midline);
-        r->raw.len = 0;
-        r->raw.s[0] = 0;
-    }
-}
-
-/* Hold back spaces and the current word, so the same text wraps identically whatever the server's delta boundaries.
-   Buffering whole words also keeps a UTF-8 sequence together when its bytes arrive in different deltas. */
-static void stream_words(Renderer *r, const char *delta, bool thinking, int wrap) {
-    while (*delta) {
-        size_t len = strcspn(delta, " \n");
-        sb_add(&r->raw, delta, len);
-        delta += len;
-        if (!*delta) break;
-        if (*delta == ' ') {
-            size_t lead = r->raw.s ? strspn(r->raw.s, " ") : 0;
-            if (r->raw.len > lead) raw_flush_word(r, thinking, wrap);
-            sb_addc(&r->raw, ' ');
-        } else {
-            raw_flush_word(r, thinking, wrap);
-            raw_newline(r, thinking && r->color);
-        }
-        delta++;
-    }
-}
-
-/* Raw replies and reasoning share the same line walk. The interactive display adds gutters and role rails, with
-   empty blank lines; the older plain and headless paths keep their bytes. */
+/* Raw replies and reasoning stream at the margin in the interactive display. Other front ends keep their bytes. */
 static void stream_raw(Renderer *r, const char *delta, bool thinking) {
-    int wrap = r->color && r->gutter > 0 ? columns(r) : 0;
-    if (wrap > 0) {
-        stream_words(r, delta, thinking, wrap);
-        return;
-    }
     for (const char *p = delta; *p;) {
         bool continuing = r->midline;
         size_t len = strcspn(p, "\n");
-        raw_line(r, p, len, thinking, continuing);
+        if (!continuing && (len || !r->interactive) && thinking && r->color) {
+            if (r->interactive) fputs("\033[0;2;3m", r->out);
+            else fprintf(r->out, "\033[%sm" THINK_MARK "\033[0;2;3m", pal(r)->rail);
+        }
+        raw_write(r, p, len, thinking);
         p += len;
+        r->midline = *p != '\n';
         if (*p == '\n') {
-            bool reset = thinking && r->color && (continuing || len || r->gutter == 0);
-            raw_newline(r, reset);
+            if (thinking && r->color && (continuing || len || !r->interactive)) fputs("\033[0m\n", r->out);
+            else fputc('\n', r->out);
             p++;
+            r->midline = false;
         }
     }
 }
@@ -573,38 +442,20 @@ static int columns(const Renderer *r) {
     return fd >= 0 && ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 ? ws.ws_col : 0;
 }
 
-/* Underlined spaces draw a rule without putting decorative glyphs in a terminal selection. */
-void render_separator(Renderer *r) {
-    if (!r->color || r->gutter <= 0) {
-        render_pad(r);
-        return;
-    }
-    render_pad(r);
-    int width = SEPARATOR_WIDTH, cols = columns(r);
-    if (cols > 0 && width > cols - r->gutter) width = cols - r->gutter;
-    if (width < 1) width = 1;
-    outer_gutter(r);
-    fprintf(r->out, "\033[2;4;%sm%*s\033[0m\n\n", pal(r)->chrome, width, "");
-    r->midline = false;
-    r->col = 0;
-    r->newlines = 2;
-    fflush(r->out);
-}
-
 static void show_row(Renderer *r, const Row *row, size_t at, size_t n, size_t width) {
     char *cut = utf8_clip(row->text, width);
+    const Palette *p = pal(r);
+    const char *style = row->kind == LINE_ADD    ? p->add
+                        : row->kind == LINE_DEL  ? p->del
+                        : row->kind == LINE_HUNK ? p->chrome
+                        : row->kind == LINE_HEADER ? "1"
+                                                   : "2";
     if (!r->color) {
         fprintf(r->out, "  %s\n", cut);
+    } else if (r->interactive) {
+        fprintf(r->out, "  \033[0;%sm%s\033[0m\n", style, cut);
     } else {
-        const Palette *p = pal(r);
         const char *rail = n == 1 ? RAIL_ONE : at == 0 ? RAIL_FIRST : at + 1 == n ? RAIL_LAST : RAIL_MID;
-        if (r->gutter > 0) rail = ROLE_PAD;
-        const char *style = row->kind == LINE_ADD    ? p->add
-                            : row->kind == LINE_DEL  ? p->del
-                            : row->kind == LINE_HUNK ? p->chrome
-                            : row->kind == LINE_HEADER ? "1"
-                                                       : "2";
-        outer_gutter(r);
         fprintf(r->out, "\033[2;%sm%s\033[0;%sm%s\033[0m\n", p->tool, rail, style, cut);
     }
     free(cut);
@@ -646,8 +497,7 @@ static void show_result(Renderer *r, const char *result) {
     for (int i = head + skip; i < n; i++) rows[k++] = (Row){lines[i], kinds[i]};
 
     int cols = r->color ? columns(r) : 0;
-    int prefix = r->color && r->gutter > 0 ? (int)utf8_len(ROLE_PAD) : 2;
-    int available = cols - prefix - (r->color ? r->gutter : 0);
+    int available = cols - 2;
     size_t width = cols > 22 && available > 0 && available < 200 ? (size_t)available : 200;
     for (size_t i = 0; i < k; i++) show_row(r, &rows[i], i, k, width);
     if (k) render_shown(r);
@@ -665,17 +515,18 @@ void render_event(void *ctx, const char *kind, const cJSON *data) {
         stream_piece(r, jstr(data, "delta"), kind[0] == 'r');
     } else if (!strcmp(kind, "tool_start")) {
         begin_block(r, BLOCK_TOOL);
-        const char *command = jstr(jobj(data, "args"), "command");
+        const char *name = jstr(data, "name"), *command = jstr(jobj(data, "args"), "command");
         char *raw = command ? xstrdup(command) : json_dump(jobj(data, "args"), 0), *text = strip_controls(raw);
         size_t first = strcspn(text, "\n");
         bool more = text[first] != 0;
         text[first] = 0;
         char *cut = utf8_clip(text, 200);
-        if (r->color) {
-            outer_gutter(r);
-            if (r->gutter > 0) fprintf(r->out, "\033[2;%sm%s\033[0m", pal(r)->tool, ROLE_PAD);
+        if (r->color && r->interactive)
+            fprintf(r->out, "\033[1;%sm[%s]\033[0m %s%s\n", pal(r)->tool,
+                    name && !strcmp(name, "bash") ? "bash" : "tool", cut, more ? " \xe2\x80\xa6" : "");
+        else if (r->color)
             fprintf(r->out, "\033[1;%sm$\033[0m %s%s\n", pal(r)->tool, cut, more ? " \xe2\x80\xa6" : "");
-        } else fprintf(r->out, "$ %s%s\n", cut, more ? " \xe2\x80\xa6" : "");
+        else fprintf(r->out, "$ %s%s\n", cut, more ? " \xe2\x80\xa6" : "");
         render_shown(r);
         fflush(r->out);
         free(cut);

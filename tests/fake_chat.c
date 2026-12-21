@@ -165,16 +165,9 @@ static void answer_stream(int fd, int k, const cJSON *e, const char *model, cJSO
     sse_start(fd);
     const char *reasoning = jstr(e, "reasoning"), *content = jstr(e, "content");
     const cJSON *details = cJSON_GetObjectItem(e, "reasoning_details"), *calls = cJSON_GetObjectItem(e, "tool_calls");
-    const cJSON *deltas = cJSON_GetObjectItem(e, "deltas");
-    if (deltas) {
-        for (const cJSON *d = deltas->child; d; d = d->next)
-            for (const cJSON *field = d->child; field; field = field->next)
-                sse_delta(fd, field->string, cJSON_Duplicate(field, 1));
-    } else {
-        if (reasoning && *reasoning) sse_delta(fd, "reasoning_content", cJSON_CreateString(reasoning));
-        if (details && cJSON_GetArraySize(details) > 0) sse_delta(fd, "reasoning_details", cJSON_Duplicate(details, 1));
-        if (content && *content) sse_delta(fd, "content", cJSON_CreateString(content));
-    }
+    if (reasoning && *reasoning) sse_delta(fd, "reasoning_content", cJSON_CreateString(reasoning));
+    if (details && cJSON_GetArraySize(details) > 0) sse_delta(fd, "reasoning_details", cJSON_Duplicate(details, 1));
+    if (content && *content) sse_delta(fd, "content", cJSON_CreateString(content));
     int n = 0;
     /* each call in two pieces, so the client has to join arguments split mid-way */
     for (const cJSON *t = calls ? calls->child : NULL; t; t = t->next, n++) {

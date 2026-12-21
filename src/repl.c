@@ -20,7 +20,7 @@ typedef struct {
     char *dir, *cwd;
     Agent *a;
     Renderer r;
-    char *prompt;                   /* the person's mark and outer gutter, for readline */
+    char *prompt;                   /* the person's mark, for readline */
     bool show_stats;                /* the model, context and tokens under each turn */
     bool quit;
     const cJSON *overrides;         /* the flags, for the sessions /new, /resume and /fork open */
@@ -49,15 +49,6 @@ static void dim(Repl *r, const char *format, ...) {
     va_end(ap);
     render_dim(&r->r, text);
     free(text);
-}
-
-static char *prompt_mark(Repl *r) {
-    char *mark = render_user_mark(&r->r, true);
-    if (!r->r.color || r->r.gutter <= 0) return mark;
-    /* These spaces are visible to readline; the ANSI markers around the color remain zero-width. */
-    char *padded = fmt("%*s%s", r->r.gutter, "", mark);
-    free(mark);
-    return padded;
 }
 
 /* ---- the prompt ------------------------------------------------------------------------------------------------ */
@@ -232,7 +223,6 @@ static void send(Repl *r, const char *text) {
     render_shown(&r->r);            /* the line the person typed */
     r->r.block = BLOCK_USER;
     g_cancel = 0;
-    render_separator(&r->r);
     render_busy(&r->r, "working\xe2\x80\xa6");
     Outcome out;
     agent_submit(r->a, text, &out);
@@ -551,8 +541,8 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
     r.overrides = overrides;
     render_init(&r.r, stdout);
     r.r.live = r.r.animate = true;
-    r.r.gutter = 1;
-    r.prompt = prompt_mark(&r);
+    r.r.interactive = true;
+    r.prompt = render_user_mark(&r.r, true);
     int rc = open_session(&r, d, resumed ? overrides : NULL);
     if (rc != 0) {
         free(r.prompt);
@@ -567,7 +557,7 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
         handle(&r, first);
     }
     while (!r.quit) {
-        render_separator(&r.r);
+        render_pad(&r.r);
         char *line = read_line(r.prompt, NULL);
         if (!line) {
             fputc('\n', stdout);
