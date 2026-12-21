@@ -232,6 +232,7 @@ static void send(Repl *r, const char *text) {
     render_shown(&r->r);            /* the line the person typed */
     r->r.block = BLOCK_USER;
     g_cancel = 0;
+    render_separator(&r->r);
     render_busy(&r->r, "working\xe2\x80\xa6");
     Outcome out;
     agent_submit(r->a, text, &out);
@@ -550,7 +551,7 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
     r.overrides = overrides;
     render_init(&r.r, stdout);
     r.r.live = r.r.animate = true;
-    r.r.gutter = 2;
+    r.r.gutter = 1;
     r.prompt = prompt_mark(&r);
     int rc = open_session(&r, d, resumed ? overrides : NULL);
     if (rc != 0) {
@@ -566,7 +567,7 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
         handle(&r, first);
     }
     while (!r.quit) {
-        render_pad(&r.r);
+        render_separator(&r.r);
         char *line = read_line(r.prompt, NULL);
         if (!line) {
             fputc('\n', stdout);

@@ -689,13 +689,13 @@ TEST(a_color_terminal_separates_roles_without_rail_glyphs) {
     t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
     t_term *t = TERM_START(&color, "hello there");
     char *shown = t_expect(t, "Done.", 0);
-    EXPECT_CONTAINS(shown, "  > hello there");
-    EXPECT_CONTAINS(shown, "      Thinking clearly.");
-    EXPECT_CONTAINS(shown, "    Ok.");
-    EXPECT_CONTAINS(shown, "    $ echo from-bash");
-    EXPECT_CONTAINS(shown, "    from-bash");
-    EXPECT_CONTAINS(shown, "    [exit 0");
-    t_expect(t, "  > ", 0);
+    EXPECT_CONTAINS(shown, " > hello there");
+    EXPECT_CONTAINS(shown, "   Thinking clearly.");
+    EXPECT_CONTAINS(shown, "  Ok.");
+    EXPECT_CONTAINS(shown, "  $ echo from-bash");
+    EXPECT_CONTAINS(shown, "  from-bash");
+    EXPECT_CONTAINS(shown, "  [exit 0");
+    t_expect(t, " > ", 0);
     t_send(t, "\x04");
     EXPECT_INT_EQ(t_term_wait(t, 0), 0);
     EXPECT_LACKS(t_screen(t), "\xe2\x96\x8c");
@@ -704,6 +704,8 @@ TEST(a_color_terminal_separates_roles_without_rail_glyphs) {
     EXPECT_LACKS(t_screen(t), "\xe2\x94\x8c");
     EXPECT_LACKS(t_screen(t), "\xe2\x94\x94");
     EXPECT_LACKS(t_screen(t), "\xe2\x9d\xaf");
+    EXPECT_LACKS(t_screen(t), "\xe2\x94\x80");
+    EXPECT_CONTAINS(t_screen(t), "\n             \n");       /* gutter plus twelve underlined spaces */
     EXPECT_CONTAINS(t_screen(t), "working\xe2\x80\xa6");
     EXPECT_CONTAINS(t_screen(t), "running\xe2\x80\xa6");
     fake_stop(srv);
@@ -724,39 +726,39 @@ TEST(wrapped_thinking_and_replies_keep_their_indentation) {
     trust_with(t_tmp(), srv);
     t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
     t_term *t = TERM_START(&color, NULL);
-    t_expect(t, "  > ", 0);
+    t_expect(t, " > ", 0);
     struct winsize ws = {.ws_col = 37, .ws_row = 20};
     REQUIRE(ioctl(t_term_fd(t), TIOCSWINSZ, &ws) == 0);
     t_line(t, "go");
-    char *shown = t_expect_before(t, "\n\n  > ", 0);
-    EXPECT_CONTAINS(shown, "      one two three four five six");
-    EXPECT_CONTAINS(shown, "      seven eight nine ten");
-    EXPECT_CONTAINS(shown, "    one two three four five six seven");
-    EXPECT_CONTAINS(shown, "    eight nine ten");
+    char *shown = t_expect_before(t, " > ", 0);
+    EXPECT_CONTAINS(shown, "   one two three four five six seven");
+    EXPECT_CONTAINS(shown, "   eight nine ten");
+    EXPECT_CONTAINS(shown, "  one two three four five six seven");
+    EXPECT_CONTAINS(shown, "  eight nine ten");
     EXPECT_LACKS(shown, "\neight");
     EXPECT_LACKS(shown, "\xe2\x94\x8a");
     EXPECT_LACKS(shown, "\xe2\x94\x82");
-    t_expect(t, "  > ", 0);
+    t_expect(t, " > ", 0);
 
     t_line(t, "/markdown off");
     t_expect(t, "Replies are shown as the model wrote them.", 0);
-    t_expect(t, "  > ", 0);
+    t_expect(t, " > ", 0);
     t_line(t, "again");
-    shown = t_expect_before(t, "\n\n  > ", 0);
-    EXPECT_CONTAINS(shown, "    one two three four five six seven");
-    EXPECT_CONTAINS(shown, "    eight nine ten");
+    shown = t_expect_before(t, " > ", 0);
+    EXPECT_CONTAINS(shown, "  one two three four five six seven");
+    EXPECT_CONTAINS(shown, "  eight nine ten");
     EXPECT_LACKS(shown, "\neight");
     EXPECT_LACKS(shown, "\xe2\x94\x82");
-    t_expect(t, "  > ", 0);
+    t_expect(t, " > ", 0);
 
-    ws.ws_col = 10;                                  /* fresh-row indentation survives a hard wrap */
+    ws.ws_col = 8;                                   /* fresh-row indentation survives a hard wrap */
     REQUIRE(ioctl(t_term_fd(t), TIOCSWINSZ, &ws) == 0);
-    t_line(t, "narrow");
-    shown = t_expect_before(t, "\n\n  > ", 0);
-    EXPECT_CONTAINS(shown, "      abcd");
-    EXPECT_CONTAINS(shown, "    ef");
+    t_line(t, "x");
+    shown = t_expect_before(t, " > ", 0);
+    EXPECT_CONTAINS(shown, "    abcd");
+    EXPECT_CONTAINS(shown, "  ef");
     EXPECT_LACKS(shown, "\xe2\x94\x82");
-    t_expect(t, "  > ", 0);
+    t_expect(t, " > ", 0);
     t_send(t, "\x04");
     EXPECT_INT_EQ(t_term_wait(t, 0), 0);
     fake_stop(srv);

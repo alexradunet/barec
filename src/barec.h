@@ -430,6 +430,7 @@ void render_dim(Renderer *r, const char *text);
 void render_busy(Renderer *r, const char *label);
 void render_stop(Renderer *r);
 void render_pad(Renderer *r);       /* one blank line, unless one is there */
+void render_separator(Renderer *r); /* underlined spaces: a rule that copies as whitespace */
 void render_shown(Renderer *r);     /* a line was written past the renderer */
 char *render_user_mark(const Renderer *r, bool for_readline);         /* what starts a line the person typed */
 char *strip_controls(const char *s);

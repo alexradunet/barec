@@ -33,10 +33,11 @@ static const Palette PALETTES[] = {
 #define RAIL_LAST "\xe2\x94\x94 "   /* └ */
 #define RAIL_ONE "\xe2\x80\xba "    /* › */
 #define THINK_MARK "\xe2\x94\x8a "  /* ┊, outside the interactive display */
-#define THINK_INSET "  "             /* extra reasoning inset in the interactive display */
+#define THINK_INSET " "              /* extra reasoning inset in the interactive display */
 #define REPLY_MARK "\xe2\x9d\xaf "  /* ❯, outside the interactive display */
 #define USER_MARK "\xe2\x96\x8c"    /* ▌, outside the interactive display */
-#define ROLE_PAD "  "                /* ordinary spaces: role separation must not add copyable glyphs */
+#define ROLE_PAD " "                 /* ordinary spaces: role separation must not add copyable glyphs */
+#define SEPARATOR_WIDTH 12
 
 static int pick_theme(void) {
     const char *term = getenv("TERM"), *colorterm = getenv("COLORTERM"), *fgbg = getenv("COLORFGBG");
@@ -328,7 +329,7 @@ static void md_draw(Renderer *r, size_t n) {
     MdLook look = {.color = r->color, .accent = pal(r)->chrome, .rail = pal(r)->rail,
                    .base = r->color ? pal(r)->reply : NULL, .mark = mark, .width = cols,
                    .gutter = r->color ? r->gutter : 0, .wrap = r->color && r->gutter > 0 ? cols : 0};
-    int reserved = (look.mark ? 2 : 0) + look.gutter;
+    int reserved = (look.mark ? (int)utf8_len(look.mark) : 0) + look.gutter;
     if (cols > reserved) look.width = cols - reserved;   /* the mark and gutter take the first columns */
     char *out = markdown_render(text, n, &look);
     if (*out) {
@@ -572,6 +573,24 @@ static int columns(const Renderer *r) {
     return fd >= 0 && ioctl(fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 ? ws.ws_col : 0;
 }
 
+/* Underlined spaces draw a rule without putting decorative glyphs in a terminal selection. */
+void render_separator(Renderer *r) {
+    if (!r->color || r->gutter <= 0) {
+        render_pad(r);
+        return;
+    }
+    render_pad(r);
+    int width = SEPARATOR_WIDTH, cols = columns(r);
+    if (cols > 0 && width > cols - r->gutter) width = cols - r->gutter;
+    if (width < 1) width = 1;
+    outer_gutter(r);
+    fprintf(r->out, "\033[2;4;%sm%*s\033[0m\n\n", pal(r)->chrome, width, "");
+    r->midline = false;
+    r->col = 0;
+    r->newlines = 2;
+    fflush(r->out);
+}
+
 static void show_row(Renderer *r, const Row *row, size_t at, size_t n, size_t width) {
     char *cut = utf8_clip(row->text, width);
     if (!r->color) {
@@ -627,7 +646,8 @@ static void show_result(Renderer *r, const char *result) {
     for (int i = head + skip; i < n; i++) rows[k++] = (Row){lines[i], kinds[i]};
 
     int cols = r->color ? columns(r) : 0;
-    int available = cols - 2 - (r->color ? r->gutter : 0);
+    int prefix = r->color && r->gutter > 0 ? (int)utf8_len(ROLE_PAD) : 2;
+    int available = cols - prefix - (r->color ? r->gutter : 0);
     size_t width = cols > 22 && available > 0 && available < 200 ? (size_t)available : 200;
     for (size_t i = 0; i < k; i++) show_row(r, &rows[i], i, k, width);
     if (k) render_shown(r);

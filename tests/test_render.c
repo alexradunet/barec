@@ -154,78 +154,94 @@ TEST(the_reply_has_its_own_mark_and_color) {
 TEST(interactive_gutter_pads_written_lines_only) {
     Screen s;
     screen_open(&s, true);
-    s.r.gutter = 2;
+    s.r.gutter = 1;
     render_write(&s.r, "one\n\ntwo");
     render_close_line(&s.r);
-    EXPECT_STR_EQ(screen_text(&s), "  one\n\n  two\n");
+    EXPECT_STR_EQ(screen_text(&s), " one\n\n two\n");
 
     Screen plain;                           /* NO_COLOR and pipes keep their original bytes */
     screen_open(&plain, false);
-    plain.r.gutter = 2;
+    plain.r.gutter = 1;
     render_write(&plain.r, "one\ntwo");
     render_close_line(&plain.r);
     EXPECT_STR_EQ(screen_text(&plain), "one\ntwo\n");
 }
 
+TEST(separators_are_short_underlined_spaces) {
+    Screen s;
+    screen_open(&s, true);
+    s.r.gutter = 1;
+    render_shown(&s.r);
+    render_separator(&s.r);
+    EXPECT_STR_EQ(screen_text(&s), "\n \033[2;4;36m            \033[0m\n\n");
+    EXPECT_LACKS(screen_text(&s), "\xe2\x94\x80");
+
+    Screen plain;                           /* other front ends keep the original blank-line separator */
+    screen_open(&plain, false);
+    render_shown(&plain.r);
+    render_separator(&plain.r);
+    EXPECT_STR_EQ(screen_text(&plain), "\n");
+}
+
 TEST(interactive_gutter_indents_raw_replies_and_thinking) {
     Screen reply;
     screen_open(&reply, true);
-    reply.r.gutter = 2;
+    reply.r.gutter = 1;
     feed(&reply, "text", "{'delta': 'one\\n\\ntw'}");
     feed(&reply, "text", "{'delta': 'o'}");
     render_close_line(&reply.r);
-    EXPECT_STR_EQ(screen_text(&reply), "  \033[0;34m  \033[0m\033[0;34mone\033[0m\n\n"
-                                      "  \033[0;34m  \033[0m\033[0;34mtw\033[0m\033[0;34mo\033[0m\n");
+    EXPECT_STR_EQ(screen_text(&reply), " \033[0;34m \033[0m\033[0;34mone\033[0m\n\n"
+                                      " \033[0;34m \033[0m\033[0;34mtw\033[0m\033[0;34mo\033[0m\n");
     EXPECT_LACKS(screen_text(&reply), "\xe2\x94\x82");
     EXPECT_LACKS(screen_text(&reply), "\xe2\x9d\xaf");
 
     Screen thinking;
     screen_open(&thinking, true);
-    thinking.r.gutter = 2;
+    thinking.r.gutter = 1;
     feed(&thinking, "reasoning", "{'delta': 'hmm\\n\\nmore'}");
     render_close_line(&thinking.r);
-    EXPECT_STR_EQ(screen_text(&thinking), "  \033[2;36m  \033[0;2;3m  hmm\033[0m\n\n"
-                                         "  \033[2;36m  \033[0;2;3m  more\033[0m\n");
+    EXPECT_STR_EQ(screen_text(&thinking), " \033[2;36m \033[0;2;3m hmm\033[0m\n\n"
+                                         " \033[2;36m \033[0;2;3m more\033[0m\n");
     EXPECT_LACKS(screen_text(&thinking), "\xe2\x94\x8a");
 }
 
 TEST(stop_flushes_a_pending_raw_word) {
     Screen s;
     screen_open(&s, true);
-    s.r.gutter = 2;
+    s.r.gutter = 1;
     sb_adds(&s.r.raw, "last");                  /* a final word still held back when the renderer stops */
     render_stop(&s.r);
-    EXPECT_STR_EQ(screen_text(&s), "  \033[0;34m  \033[0m\033[0;34mlast\033[0m\n");
+    EXPECT_STR_EQ(screen_text(&s), " \033[0;34m \033[0m\033[0;34mlast\033[0m\n");
 }
 
 TEST(interactive_gutter_aligns_markdown_and_tool_rows) {
     Screen reply;
     screen_open(&reply, true);
-    reply.r.gutter = 2;
+    reply.r.gutter = 1;
     reply.r.markdown = true;
     feed(&reply, "text", "{'delta': 'Hi\\n\\nthere'}");
     render_close_line(&reply.r);
-    EXPECT_CONTAINS(screen_text(&reply), "  \033[0;34m  \033[0m\033[0;34mHi");
-    EXPECT_CONTAINS(screen_text(&reply), "\n\n  \033[0;34m  \033[0m\033[0;34mthere");
+    EXPECT_CONTAINS(screen_text(&reply), " \033[0;34m \033[0m\033[0;34mHi");
+    EXPECT_CONTAINS(screen_text(&reply), "\n\n \033[0;34m \033[0m\033[0;34mthere");
     EXPECT_LACKS(screen_text(&reply), "\xe2\x94\x82");
     EXPECT_LACKS(screen_text(&reply), "\xe2\x9d\xaf");
 
     Screen quote;                           /* a blank quote line keeps its rail in the same gutter */
     screen_open(&quote, true);
-    quote.r.gutter = 2;
+    quote.r.gutter = 1;
     quote.r.markdown = true;
     feed(&quote, "text", "{'delta': '> one\\n>\\n> two'}");
     render_close_line(&quote.r);
-    EXPECT_CONTAINS(screen_text(&quote), "  \033[0;2;36m\xe2\x94\x82\033[0m\n");
+    EXPECT_CONTAINS(screen_text(&quote), " \033[0;2;36m\xe2\x94\x82\033[0m\n");
 
     Screen tool;
     screen_open(&tool, true);
-    tool.r.gutter = 2;
+    tool.r.gutter = 1;
     feed(&tool, "tool_start", "{'name': 'bash', 'args': {'command': 'ls'}, 'output': null}");
     result(&tool, "$ ls\na\n[exit 0, 0.0s]");
-    EXPECT_STR_EQ(screen_text(&tool), "  \033[2;33m  \033[0m\033[1;33m$\033[0m ls\n"
-                                     "  \033[2;33m  \033[0;2ma\033[0m\n"
-                                     "  \033[2;33m  \033[0;2m[exit 0, 0.0s]\033[0m\n");
+    EXPECT_STR_EQ(screen_text(&tool), " \033[2;33m \033[0m\033[1;33m$\033[0m ls\n"
+                                     " \033[2;33m \033[0;2ma\033[0m\n"
+                                     " \033[2;33m \033[0;2m[exit 0, 0.0s]\033[0m\n");
     EXPECT_LACKS(screen_text(&tool), "\xe2\x94\x82");
     EXPECT_LACKS(screen_text(&tool), "\xe2\x94\x8c");
     EXPECT_LACKS(screen_text(&tool), "\xe2\x94\x94");
@@ -256,7 +272,7 @@ TEST(the_user_prompt_has_no_interactive_rail) {
     Screen plain, color;
     screen_open(&plain, false);
     screen_open(&color, true);
-    color.r.gutter = 2;
+    color.r.gutter = 1;
     char *a = render_user_mark(&plain.r, true), *b = render_user_mark(&color.r, true);
     char *c = render_user_mark(&color.r, false);
     EXPECT_STR_EQ(a, "> ");
