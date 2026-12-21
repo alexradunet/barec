@@ -136,7 +136,6 @@ static void spin_start(Renderer *r) {
 }
 
 void render_stop(Renderer *r) {
-    sb_free(&r->md);
     if (spin_started) {
         pthread_mutex_lock(&spin_lock);
         spin_stop = true;
@@ -146,6 +145,9 @@ void render_stop(Renderer *r) {
         spin_started = spin_stop = false;
     }
     if (spin_r == r) spin_r = NULL;
+    if (r->md.len || r->raw.len) render_close_line(r);         /* stopping must not drop the last held-back text */
+    sb_free(&r->md);
+    sb_free(&r->raw);
 }
 
 static void unbusy(Renderer *r) {
@@ -173,12 +175,16 @@ void render_busy(Renderer *r, const char *label) {
     pthread_mutex_unlock(&spin_lock);
 }
 
+static void raw_flush(Renderer *r);
+
 void render_close_line(Renderer *r) {
     render_markdown_flush(r);
     unbusy(r);
+    raw_flush(r);
     if (r->midline) fputs(r->color && r->thinking ? "\033[0m\n" : "\n", r->out);
     if (r->midline) r->newlines = 1;
     r->midline = r->thinking = false;
+    r->col = 0;
     fflush(r->out);
 }
 
@@ -320,7 +326,7 @@ static void md_draw(Renderer *r, size_t n) {
     const char *mark = r->color ? (r->gutter > 0 ? REPLY_RAIL : REPLY_MARK) : NULL;
     MdLook look = {.color = r->color, .accent = pal(r)->chrome, .rail = pal(r)->rail,
                    .base = r->color ? pal(r)->reply : NULL, .mark = mark, .width = cols,
-                   .gutter = r->color ? r->gutter : 0};
+                   .gutter = r->color ? r->gutter : 0, .wrap = r->color && r->gutter > 0 ? cols : 0};
     int reserved = (look.mark ? 2 : 0) + look.gutter;
     if (cols > reserved) look.width = cols - reserved;   /* the mark and gutter take the first columns */
     char *out = markdown_render(text, n, &look);
@@ -387,28 +393,140 @@ static void md_feed(Renderer *r, const char *delta) {
     if (cut) md_draw(r, cut);
 }
 
+static void raw_prefix(Renderer *r, bool thinking) {
+    outer_gutter(r);
+    r->col += r->color ? r->gutter : 0;
+    if (thinking && r->color) {
+        fprintf(r->out, "\033[%sm" THINK_MARK "\033[0;2;3m", pal(r)->rail);
+        r->col += (int)utf8_len(THINK_MARK);
+        if (r->gutter > 0) {
+            fputs(THINK_INSET, r->out);
+            r->col += (int)utf8_len(THINK_INSET);
+        }
+    } else if (!thinking && r->color && r->gutter > 0) {
+        fprintf(r->out, "\033[0;%sm" REPLY_RAIL "\033[0m", pal(r)->reply);
+        r->col += (int)utf8_len(REPLY_RAIL);
+    }
+}
+
+static void raw_newline(Renderer *r, bool reset) {
+    if (reset) fputs("\033[0m\n", r->out);
+    else fputc('\n', r->out);
+    r->midline = false;
+    r->col = 0;
+}
+
+static void raw_write(Renderer *r, const char *text, size_t n) {
+    if (!n) return;
+    fwrite(text, 1, n, r->out);
+    r->col += (int)utf8_nlen(text, n);
+    r->midline = true;
+}
+
+/* Without a known width the older line walk keeps its bytes, including in plain and headless runs. */
+static void raw_line(Renderer *r, const char *text, size_t len, bool thinking, bool continuing) {
+    if (!continuing) r->col = 0;
+    if (!continuing && (len || r->gutter == 0)) raw_prefix(r, thinking);
+    raw_write(r, text, len);
+}
+
+/* Hard-wrap a word too long for a fresh row. Complete words take the word-aware path below instead. */
+static void raw_exact(Renderer *r, const char *text, size_t len, bool thinking, int wrap) {
+    while (len) {
+        if (r->col >= wrap && r->midline) {
+            raw_newline(r, thinking && r->color);
+            raw_prefix(r, thinking);
+        }
+        int room = wrap - r->col;
+        if (room < 1) room = 1;
+        size_t n = utf8_noffset(text, len, (size_t)room);
+        raw_write(r, text, n);
+        text += n;
+        len -= n;
+        if (len) {
+            raw_newline(r, thinking && r->color);
+            raw_prefix(r, thinking);
+        }
+    }
+}
+
+static int raw_indent(const Renderer *r, bool thinking) {
+    return r->gutter + (int)utf8_len(thinking ? THINK_MARK : REPLY_RAIL) +
+           (thinking ? (int)utf8_len(THINK_INSET) : 0);
+}
+
+/* Draw pending spaces and one complete word. From a continuing row, a word that fits on a fresh row moves there
+   whole and its break spaces stay behind. Fresh-row indentation is preserved; trailing spaces are dropped. */
+static void raw_flush_word(Renderer *r, bool thinking, int wrap) {
+    size_t lead = r->raw.s ? strspn(r->raw.s, " ") : 0, word = r->raw.len - lead;
+    if (!word) {
+        r->raw.len = 0;
+        if (r->raw.s) r->raw.s[0] = 0;
+        return;
+    }
+    if (!r->col) raw_prefix(r, thinking);
+    int room = wrap - r->col, fresh = wrap - raw_indent(r, thinking);
+    if (fresh < 1) fresh = 1;
+    int cols = (int)utf8_nlen(r->raw.s + lead, word);
+    if (r->midline && cols <= fresh && (int)lead + cols > room) {
+        raw_newline(r, thinking && r->color);
+        raw_prefix(r, thinking);
+        raw_write(r, r->raw.s + lead, word);
+    } else {
+        raw_exact(r, r->raw.s, r->raw.len, thinking, wrap);
+    }
+    r->raw.len = 0;
+    r->raw.s[0] = 0;
+}
+
+static void raw_flush(Renderer *r) {
+    if (!r->raw.len) return;
+    int wrap = r->color && r->gutter > 0 ? columns(r) : 0;
+    if (wrap > 0) raw_flush_word(r, r->thinking, wrap);
+    else {
+        raw_line(r, r->raw.s, r->raw.len, r->thinking, r->midline);
+        r->raw.len = 0;
+        r->raw.s[0] = 0;
+    }
+}
+
+/* Hold back spaces and the current word, so the same text wraps identically whatever the server's delta boundaries.
+   Buffering whole words also keeps a UTF-8 sequence together when its bytes arrive in different deltas. */
+static void stream_words(Renderer *r, const char *delta, bool thinking, int wrap) {
+    while (*delta) {
+        size_t len = strcspn(delta, " \n");
+        sb_add(&r->raw, delta, len);
+        delta += len;
+        if (!*delta) break;
+        if (*delta == ' ') {
+            size_t lead = r->raw.s ? strspn(r->raw.s, " ") : 0;
+            if (r->raw.len > lead) raw_flush_word(r, thinking, wrap);
+            sb_addc(&r->raw, ' ');
+        } else {
+            raw_flush_word(r, thinking, wrap);
+            raw_newline(r, thinking && r->color);
+        }
+        delta++;
+    }
+}
+
 /* Raw replies and reasoning share the same line walk. The interactive display adds gutters and role rails, with
    empty blank lines; the older plain and headless paths keep their bytes. */
 static void stream_raw(Renderer *r, const char *delta, bool thinking) {
+    int wrap = r->color && r->gutter > 0 ? columns(r) : 0;
+    if (wrap > 0) {
+        stream_words(r, delta, thinking, wrap);
+        return;
+    }
     for (const char *p = delta; *p;) {
         bool continuing = r->midline;
         size_t len = strcspn(p, "\n");
-        if (!continuing && (len || r->gutter == 0)) {
-            outer_gutter(r);
-            if (thinking && r->color) {
-                fprintf(r->out, "\033[%sm" THINK_MARK "\033[0;2;3m", pal(r)->rail);
-                if (r->gutter > 0) fputs(THINK_INSET, r->out);
-            } else if (!thinking && r->color && r->gutter > 0)
-                fprintf(r->out, "\033[0;%sm" REPLY_RAIL "\033[0m", pal(r)->reply);
-        }
-        fwrite(p, 1, len, r->out);
+        raw_line(r, p, len, thinking, continuing);
         p += len;
-        r->midline = *p != '\n';
         if (*p == '\n') {
-            if (thinking && r->color && (continuing || len || r->gutter == 0)) fputs("\033[0m\n", r->out);
-            else fputc('\n', r->out);
+            bool reset = thinking && r->color && (continuing || len || r->gutter == 0);
+            raw_newline(r, reset);
             p++;
-            r->midline = false;
         }
     }
 }

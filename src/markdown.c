@@ -1,6 +1,7 @@
 /* The reply's Markdown as terminal lines: md4c (vendor/) parses, the callbacks here draw. Marks give way to what
-   they mean: bold, italic, a colored code span, bullets, a rail beside code and quotes, a table in columns. Long lines
-   are left to the terminal to wrap. Without color the structure stays and the styles go. */
+   they mean: bold, italic, a colored code span, bullets, a rail beside code and quotes, a table in columns. The
+   interactive look wraps long lines itself so their rails continue; other looks leave wrapping to the terminal.
+   Without color the structure stays and the styles go. */
 #include "barec.h"
 
 #include <stdlib.h>
@@ -40,6 +41,7 @@ typedef struct {
     List lists[MAX_DEPTH];
     int nlists;
     bool col0;                      /* at the start of a line */
+    int col;                        /* visible column, for interactive wrapping */
     bool any;                       /* something has been drawn */
     bool fresh;                     /* in a container that has drawn nothing yet: no blank line before its block */
     bool code_block;
@@ -85,13 +87,17 @@ static void style_now(Md *m, bool force) {
 static void colored(Md *m, const char *color, const char *text) {
     if (m->look->color) sb_addf(&m->out, "\033[0;%sm%s\033[0m", color, text);
     else sb_adds(&m->out, text);
+    m->col += (int)utf8_len(text);
     sgr_set(m, "0");
 }
 
 /* ---- lines ----------------------------------------------------------------------------------------------------- */
 static void md_gutter(Md *m) {
     if (!m->look->color) return;
-    for (int i = 0; i < m->look->gutter; i++) sb_addc(&m->out, ' ');
+    for (int i = 0; i < m->look->gutter; i++) {
+        sb_addc(&m->out, ' ');
+        m->col++;
+    }
 }
 
 /* What starts a line: the reply's mark, a rail for each quote, an item's marker on its first line and its indent
@@ -108,7 +114,10 @@ static void line_start(Md *m) {
             free(c->marker);
             c->marker = NULL;
         } else {
-            for (size_t k = 0; k < c->width; k++) sb_addc(&m->out, ' ');
+            for (size_t k = 0; k < c->width; k++) {
+                sb_addc(&m->out, ' ');
+                m->col++;
+            }
         }
     }
     if (m->code_block) colored(m, m->look->rail, CODE_RAIL);
@@ -120,6 +129,7 @@ static void newline(Md *m) {
     if (m->look->color && strcmp(m->sgr, "0") && *m->sgr) sb_adds(&m->out, "\033[0m");
     sgr_set(m, "0");
     sb_addc(&m->out, '\n');
+    m->col = 0;
     m->col0 = true;
 }
 
@@ -133,6 +143,37 @@ static void blank_line(Md *m) {
             colored(m, m->look->rail, "\xe2\x94\x82");
         }
     sb_addc(&m->out, '\n');
+    m->col = 0;
+    m->col0 = true;
+}
+
+static void md_write(Md *m, const char *text, size_t n) {
+    sb_add(&m->out, text, n);
+    m->col += (int)utf8_nlen(text, n);
+}
+
+/* Wrap at a word boundary when one fits, but always make progress on a long word or a narrow terminal. */
+static void put_wrapped(Md *m, const char *text, size_t n) {
+    while (n) {
+        bool fresh = m->col0;
+        if (fresh) line_start(m);
+        int room = m->look->wrap > 0 ? m->look->wrap - m->col : 0;
+        if (m->look->wrap > 0 && room <= 0 && !fresh) {
+            newline(m);
+            line_start(m);
+            room = m->look->wrap - m->col;
+        }
+        if (m->look->wrap > 0 && room <= 0) room = 1;
+        if (m->look->wrap <= 0 || utf8_nlen(text, n) <= (size_t)room) {
+            md_write(m, text, n);
+            return;
+        }
+        size_t consumed, cut = utf8_wrap(text, n, (size_t)room, &consumed);
+        md_write(m, text, cut);
+        text += consumed;
+        n -= consumed;
+        if (n) newline(m);
+    }
 }
 
 static void put(Md *m, const char *text, size_t n) {
@@ -145,8 +186,7 @@ static void put(Md *m, const char *text, size_t n) {
         const char *nl = memchr(text, '\n', n);
         size_t len = nl ? (size_t)(nl - text) : n;
         if (len) {
-            if (m->col0) line_start(m);
-            sb_add(&m->out, text, len);
+            put_wrapped(m, text, len);
             m->any = true;
             m->fresh = false;
         }

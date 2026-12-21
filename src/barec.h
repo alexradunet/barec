@@ -63,7 +63,11 @@ char *group_digits(long long n);                                /* 1234567 -> "1
 char *shell_quote(const char *s);
 
 size_t utf8_len(const char *s);
+size_t utf8_nlen(const char *s, size_t n);                      /* bounded code-point count */
 size_t utf8_offset(const char *s, size_t chars);                /* byte offset of the chars-th code point */
+size_t utf8_noffset(const char *s, size_t n, size_t chars);     /* bounded byte offset */
+/* Bytes to write for one wrapped row, and total bytes to consume including spaces at the break. */
+size_t utf8_wrap(const char *s, size_t n, size_t cols, size_t *consumed);
 char *utf8_clip(const char *s, size_t chars);
 char *utf8_clean(const char *data, size_t n);                   /* invalid bytes become U+FFFD */
 
@@ -383,6 +387,7 @@ typedef struct {
     const char *base, *mark;        /* the reply's own text color, and the mark each of its lines starts with */
     int width;                      /* of the terminal, 0 when unknown */
     int gutter;                     /* spaces before each line in the interactive color display */
+    int wrap;                       /* absolute column to wrap at, 0 leaves wrapping to the terminal */
 } MdLook;
 char *markdown_render(const char *text, size_t n, const MdLook *look);  /* terminal text, ending in a newline */
 
@@ -394,6 +399,7 @@ enum { BLOCK_NONE, BLOCK_USER, BLOCK_THINK, BLOCK_TEXT, BLOCK_TOOL, BLOCK_TOOL_D
 typedef struct {
     FILE *out;
     bool color, midline, thinking;
+    int col;                        /* visible column in the raw interactive line */
     int gutter;                     /* interactive color only: spaces before each line; 0 elsewhere */
     bool said;                      /* reply text was shown since this was last cleared */
     int theme;                      /* the palette when color is on: 16 colors, 256 on dark, 256 on light */
@@ -408,6 +414,7 @@ typedef struct {
     int newlines;                   /* at the end of what was shown; 2 or more: a blank line is already there */
     bool markdown;                  /* the reply is drawn from its Markdown, a block at a time */
     sb md;                          /* reply text not drawn yet: the block still coming */
+    sb raw;                         /* interactive raw wrapping: pending spaces and the current word */
     size_t md_scan;                 /* in md: the start of the first line not looked at */
     char md_fence;                  /* in a fenced code block: its character, ` or ~ */
     size_t md_fence_len;

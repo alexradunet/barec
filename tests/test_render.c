@@ -187,6 +187,15 @@ TEST(interactive_gutter_marks_raw_replies_and_thinking) {
                                          "  \033[2;36m\xe2\x94\x8a \033[0;2;3m  more\033[0m\n");
 }
 
+TEST(stop_flushes_a_pending_raw_word) {
+    Screen s;
+    screen_open(&s, true);
+    s.r.gutter = 2;
+    sb_adds(&s.r.raw, "last");                  /* a final word still held back when the renderer stops */
+    render_stop(&s.r);
+    EXPECT_STR_EQ(screen_text(&s), "  \033[0;34m\xe2\x94\x82 \033[0mlast\n");
+}
+
 TEST(interactive_gutter_aligns_markdown_and_tool_rows) {
     Screen reply;
     screen_open(&reply, true);
@@ -324,6 +333,25 @@ TEST(markdown_marks_give_way_to_structure) {
     EXPECT_STR_EQ(md_plain("Tom &amp; Jerry &#x2713; <b>raw</b> see https://x.y\n"),
                   "Tom & Jerry \xe2\x9c\x93 <b>raw</b> see https://x.y\n");
     EXPECT_STR_EQ(md_plain(""), "");
+}
+
+TEST(markdown_wraps_at_the_display_width) {
+    MdLook look = {.color = false, .accent = "36", .rail = "2;36", .base = "34", .mark = "\xe2\x94\x82 ",
+                   .width = 40, .wrap = 20};
+    char *got = markdown_render("one two three four five six", strlen("one two three four five six"), &look);
+    EXPECT_STR_EQ(got, "\xe2\x94\x82 one two three four\n\xe2\x94\x82 five six\n");
+    free(got);
+    got = markdown_render("- one two three four five six", strlen("- one two three four five six"), &look);
+    EXPECT_STR_EQ(got, "\xe2\x94\x82 \xe2\x80\xa2 one two three\n\xe2\x94\x82   four five six\n");
+    free(got);
+    look.wrap = 5;                                      /* a long word still makes progress */
+    got = markdown_render("abcdefgh ij", strlen("abcdefgh ij"), &look);
+    EXPECT_STR_EQ(got, "\xe2\x94\x82 abc\n\xe2\x94\x82 def\n\xe2\x94\x82 gh\n\xe2\x94\x82 ij\n");
+    free(got);
+    look.wrap = 4;                                      /* a code point is never split */
+    got = markdown_render("\xc3\xa9\xc3\xa9 \xc3\xa9\xc3\xa9", strlen("\xc3\xa9\xc3\xa9 \xc3\xa9\xc3\xa9"), &look);
+    EXPECT_STR_EQ(got, "\xe2\x94\x82 \xc3\xa9\xc3\xa9\n\xe2\x94\x82 \xc3\xa9\xc3\xa9\n");
+    free(got);
 }
 
 TEST(markdown_styles_with_color) {

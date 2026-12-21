@@ -288,21 +288,45 @@ char *shell_quote(const char *s) {
 }
 
 /* ---- UTF-8 ----------------------------------------------------------------------------------------------------- */
+size_t utf8_nlen(const char *s, size_t n) {
+    size_t cols = 0;
+    for (size_t i = 0; i < n; i++)
+        if (((unsigned char)s[i] & 0xC0) != 0x80) cols++;
+    return cols;
+}
+
 size_t utf8_len(const char *s) {
-    size_t n = 0;
-    for (; *s; s++)
-        if (((unsigned char)*s & 0xC0) != 0x80) n++;
-    return n;
+    return utf8_nlen(s, strlen(s));
+}
+
+size_t utf8_noffset(const char *s, size_t n, size_t chars) {
+    size_t at = 0;
+    while (at < n && chars) {
+        at++;
+        while (at < n && ((unsigned char)s[at] & 0xC0) == 0x80) at++;
+        chars--;
+    }
+    return at;
 }
 
 size_t utf8_offset(const char *s, size_t chars) {
-    const char *p = s;
-    while (*p && chars) {
-        p++;
-        while (((unsigned char)*p & 0xC0) == 0x80) p++;
-        chars--;
-    }
-    return (size_t)(p - s);
+    return utf8_noffset(s, strlen(s), chars);
+}
+
+size_t utf8_wrap(const char *s, size_t n, size_t cols, size_t *consumed) {
+    size_t fit = utf8_noffset(s, n, cols), cut = fit;
+    if (!fit) fit = utf8_noffset(s, n, 1), cut = fit;
+    if (fit < n && s[fit] != ' ')
+        for (size_t i = fit; i > 0; i--)
+            if (s[i - 1] == ' ') {
+                cut = i - 1;
+                break;
+            }
+    if (!cut) cut = fit;
+    size_t at = cut;
+    while (at < n && s[at] == ' ') at++;
+    *consumed = at;
+    return cut;
 }
 
 char *utf8_clip(const char *s, size_t chars) {
