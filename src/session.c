@@ -776,13 +776,17 @@ bool project_files_present(const char *cwd) {
     return any;
 }
 
-/* A file of one of the person's folders, if it is there. These come from the person, so trust does not gate them. */
-static void dir_file(const char *dir, const char *rel, const char *tag, strlist *files, strlist *tags) {
-    char *path = path_join(dir, rel);
+/* These come from the person, so trust does not gate them. */
+static void context_file(const char *path, const char *tag, strlist *files, strlist *tags) {
     if (is_file(path)) {
         sl_add(files, path);
         sl_add(tags, tag);
     }
+}
+
+static void dir_file(const char *dir, const char *rel, const char *tag, strlist *files, strlist *tags) {
+    char *path = path_join(dir, rel);
+    context_file(path, tag, files, tags);
     free(path);
 }
 
@@ -791,6 +795,8 @@ static void home_file(const char *rel, const char *tag, strlist *files, strlist 
     dir_file(home, rel, tag, files, tags);
     free(home);
 }
+
+
 
 /* Environment and instructions, sent once at the start of a session as part of the first message: the person's
    persona and AGENTS.md, the project's AGENTS.md, the index of the model's memory, and where the skills are. Nothing
@@ -804,7 +810,9 @@ char *context_block(const char *cwd, bool project) {
     free(env);
     strlist files = {0}, tags = {0};
     home_file("SOUL.md", "persona", &files, &tags);
-    home_file("AGENTS.md", "user_instructions", &files, &tags);
+    char *agents = agents_file();
+    context_file(agents, "user_instructions", &files, &tags);
+    free(agents);
     if (project) {
         size_t before = files.n;
         project_files(cwd, &files);

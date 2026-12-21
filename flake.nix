@@ -78,14 +78,19 @@
       nixosModules.default = { pkgs, lib, config, ... }:
         let
           cfg = config.programs.barec;
+          wrapperArgs =
+            lib.optional (cfg.memoryDir != null)
+              "--set BAREC_MEMORY_DIR ${lib.escapeShellArg cfg.memoryDir}"
+            ++ lib.optional (cfg.agentsFile != null)
+              "--set BAREC_AGENTS_FILE ${lib.escapeShellArg cfg.agentsFile}";
           installedPackage =
-            if cfg.memoryDir == null then cfg.package
-            else pkgs.runCommand "barec-memory-dir"
+            if wrapperArgs == [] then cfg.package
+            else pkgs.runCommand "barec-wrapper"
               { nativeBuildInputs = [ pkgs.makeWrapper ]; inherit (cfg.package) meta; }
               ''
                 mkdir -p $out/bin
                 makeWrapper ${lib.getExe cfg.package} $out/bin/barec \
-                  --set BAREC_MEMORY_DIR ${lib.escapeShellArg cfg.memoryDir}
+                  ${lib.concatStringsSep " " wrapperArgs}
               '';
         in
         {
@@ -103,6 +108,12 @@
               default = null;
               example = lib.literalExpression ''"/myno/memory"'';
               description = "Absolute runtime path for Barec memory. Null keeps config_dir()/memory.";
+            };
+            agentsFile = lib.mkOption {
+              type = lib.types.nullOr lib.types.path;
+              default = null;
+              example = lib.literalExpression ''"/myno/agents/AGENTS.md"'';
+              description = "Absolute runtime path for global instructions. Null keeps config_dir()/AGENTS.md.";
             };
           };
           config = lib.mkIf cfg.enable {

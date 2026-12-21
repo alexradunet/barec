@@ -136,9 +136,9 @@ saying that a person is there. A session does not keep a copy: it is rebuilt eac
 model for no progress updates and reminds it of nothing: it says what it wants to, when it wants to.
 
 The first message of a session carries the environment (cwd, OS, shell, date, git root), your
-`~/.config/barec/SOUL.md` and `~/.config/barec/AGENTS.md` if you keep them, every `AGENTS.md` from the repository root
-down to the current directory (`CLAUDE.md` where a directory has no `AGENTS.md`), the model's memory index
-`MEMORY.md` (by default `~/.config/barec/memory/MEMORY.md`) if there is one, and one line per skill. Each file is cut
+`~/.config/barec/SOUL.md` and global `AGENTS.md` (by default `~/.config/barec/AGENTS.md`) if you keep them, every
+`AGENTS.md` from the repository root down to the current directory (`CLAUDE.md` where a directory has no
+`AGENTS.md`), the model's memory index `MEMORY.md` (by default `~/.config/barec/memory/MEMORY.md`) if there is one, and one line per skill. Each file is cut
 at 40,000 characters.
 After each step the harness appends one status line to the transcript: turn,
 context size, tokens and elapsed time (`status_line` in a session's config.json turns it off).
@@ -195,13 +195,15 @@ The model can rewrite it for you: ask it to. A mode for one session is a file yo
 `~/.config/barec/memory/` is the model's long-term memory: Markdown files, one fact per file, and an index,
 `MEMORY.md`, that goes into the first message of every session. `BAREC_MEMORY_DIR`, set to a nonempty absolute path,
 moves the folder alone to exactly that path (a relative or empty value counts as unset); `SOUL.md`, `AGENTS.md`,
-`skills/` and the sessions stay where they are. The model writes them with the shell when the
-`memory` skill says to: corrections, preferences, decisions and facts a later session would otherwise have to find
-out again. The other files are read only when the model opens them. They are plain files: read, edit, delete or
-commit them as you like. To tidy them up now and then, run a session for it:
+`skills/` and the sessions stay where they are. The model writes them with the shell when the `memory` skill says to:
+corrections, preferences, decisions and facts a later session would otherwise have to find out again. The other files
+are read only when the model opens them. They are plain files: read, edit, delete or commit them as you like. To tidy
+them up now and then, run a session for it:
 `barec -p "merge, shorten and prune the notes in ~/.config/barec/memory"`.
 
-Both come from your config folder, never from a project, so trust does not gate them.
+Both come from your config folder, never from a project, so trust does not gate them. `BAREC_AGENTS_FILE`, set to a
+nonempty absolute path, moves the global instructions to exactly that file without moving memory or changing project
+trust; a relative or empty value keeps `config_dir()/AGENTS.md`.
 
 A request you make often is a file, not a command: `@`-mention it. [prompts/](prompts/) has two to copy, one that has
 the model write an `AGENTS.md` for a repository and one that reviews the uncommitted changes:
@@ -284,7 +286,8 @@ See the [security model](security.md).
 | `~/.local/state/barec/builtin-skills/` | the built-in skills, written from the binary for the model to read |
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move the two folders; `BAREC_HOME` puts all of it in one folder;
-`BAREC_MEMORY_DIR` (an absolute path) moves the memory folder alone. See
+`BAREC_MEMORY_DIR` (an absolute path) moves the memory folder alone; `BAREC_AGENTS_FILE` moves the global instructions
+file alone. See
 [config.md](config.md). `barec sessions rm` deletes a session for good.
 
 ## Left out
