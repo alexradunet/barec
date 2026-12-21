@@ -852,6 +852,43 @@ TEST(held_osc_fragment_preserves_escape_keys) {
     fake_stop(srv);
 }
 
+TEST(held_osc_fragment_filters_a_new_complete_reply) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "\x1b]11;rgb:");
+    sleep_s(0.25);
+    t_expect(t, "> ", 2);
+    t_send(t, "\x1b]11;rgb:ffff/ffff/ffff\ahello\n");
+    t_expect(t, "Ok.", 2);
+    EXPECT(ends_with(t_content(fake_request(srv, 0), 1), "hello"));
+    EXPECT_LACKS(t_screen(t), "rgb:");
+    leave(t);
+    fake_stop(srv);
+}
+
+TEST(held_osc_fragment_preserves_hex_like_input_before_escape) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "\x1b]11;rgb:");
+    sleep_s(0.25);
+    t_expect(t, "> ", 2);
+    t_send(t, "ab\x1b[A");
+    t_send(t, "hello\n");
+    t_expect(t, "Ok.", 2);
+    EXPECT(ends_with(t_content(fake_request(srv, 0), 1), "abhello"));
+    EXPECT_LACKS(t_screen(t), "[A");
+    leave(t);
+    fake_stop(srv);
+}
+
 TEST(osc11_malformed_reply_uses_the_fallback_without_echo) {
     fake_chat *srv = FAKE("{'content': 'Ok.'}");
     trust_with(t_tmp(), srv);

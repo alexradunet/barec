@@ -56,8 +56,9 @@ ignored; edit the global file instead. For example, in `${XDG_CONFIG_HOME:-~/.co
 `theme` is `auto`, `dark` or `light` (default `auto`). On an interactive color terminal when `TERM` says `256color`
 or `COLORTERM` is set, `auto` asks the terminal its background once with OSC 11, then falls back to `COLORFGBG`, then
 to the existing default. A short timeout, a malformed or unsupported answer, or input already being typed leaves the
-fallback in place; ordinary input is left queued or replayed to readline. `dark` and `light` skip the query.
-`NO_COLOR`, `TERM=dumb`, pipes and headless runs never query the terminal.
+fallback in place; ordinary input is left queued or replayed to readline. Late and fragmented replies are filtered at
+the input boundary rather than becoming prompt text. `dark` and `light` skip the query. `NO_COLOR`, `TERM=dumb`, pipes
+and headless runs never query the terminal.
 
 `colors` optionally overrides any of these roles after the built-in dark/light palette is selected:
 

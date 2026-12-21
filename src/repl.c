@@ -135,13 +135,26 @@ static void filter_replay_invalid(void) {
     size_t from = g_osc_hold_len;
     if (from < OSC_PREFIX_LEN && g_osc_len > OSC_PREFIX_LEN) from = OSC_PREFIX_LEN;
     if (from > g_osc_len) from = g_osc_len;
-    for (size_t i = g_osc_len; i > from; i--)
-        if (g_osc_candidate[i - 1] == '\x1b') {
-            from = i - 1;                      /* a new Escape may start an ordinary key sequence */
-            break;
-        }
-    if (from < g_osc_len) sb_add(&g_pending, g_osc_candidate + from, g_osc_len - from);
-    g_osc_len = g_osc_hold_len = 0;
+    size_t esc = from;
+    while (esc < g_osc_len && g_osc_candidate[esc] != '\x1b') esc++;
+    if (esc == g_osc_len) {
+        if (from < g_osc_len) sb_add(&g_pending, g_osc_candidate + from, g_osc_len - from);
+        g_osc_len = g_osc_hold_len = 0;
+        return;
+    }
+    if (esc > from) sb_add(&g_pending, g_osc_candidate + from, esc - from);
+    size_t left = g_osc_len - esc;
+    memmove(g_osc_candidate, g_osc_candidate + esc, left);
+    g_osc_len = left;
+    g_osc_hold_len = 0;                        /* the new Escape is input, not the held probe fragment */
+    int theme = osc11_theme(g_osc_candidate, g_osc_len, NULL);
+    if (theme == OSC11_INCOMPLETE) return;
+    if (theme == OSC11_DARK || theme == OSC11_LIGHT) {
+        g_osc_len = 0;
+        return;
+    }
+    sb_add(&g_pending, g_osc_candidate, g_osc_len);   /* unmatched new sequence: replay all of it */
+    g_osc_len = 0;
 }
 
 static void filter_byte(char c) {
