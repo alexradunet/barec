@@ -94,7 +94,7 @@ when `COLORFGBG` names a light background.
 | Key | What it does |
 |---|---|
 | Enter | send the line |
-| Enter while the model works | the line waits in the terminal, as typed-ahead input does in a shell, and is read at the next prompt |
+| Enter while the model works | buffer the line without echo, then read it at the next prompt |
 | Ctrl-C while the model works | stop the turn: the model call and the running command |
 | Ctrl-C at the prompt | clear what is typed |
 | Ctrl-D, `/quit` | leave; the conversation stays in the terminal's scrollback |

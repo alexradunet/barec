@@ -219,6 +219,18 @@ static void banner(Repl *r, bool resumed) {
 
 /* ---- a turn ---------------------------------------------------------------------------------------------------- */
 static void send(Repl *r, const char *text) {
+    /* Keep typed-ahead lines canonical and buffered, but stop their kernel echo from colliding with the renderer. */
+    struct termios saved, noecho;
+    if (tcgetattr(0, &saved) != 0) {
+        say(r, "Could not read terminal settings: %s", strerror(errno));
+        return;
+    }
+    noecho = saved;
+    noecho.c_lflag &= ~ECHO;
+    if (tcsetattr(0, TCSANOW, &noecho) != 0) {
+        say(r, "Could not disable terminal echo: %s", strerror(errno));
+        return;
+    }
     r->r.said = false;
     render_shown(&r->r);            /* the line the person typed */
     r->r.block = BLOCK_USER;
@@ -241,8 +253,10 @@ static void send(Repl *r, const char *text) {
             free(line);
         }
     }
+    int echo_error = tcsetattr(0, TCSANOW, &saved) == 0 ? 0 : errno;
     r->r.block = BLOCK_NONE;
     free(out.summary);
+    if (echo_error) say(r, "Could not restore terminal echo: %s", strerror(echo_error));
 }
 
 /* ---- commands -------------------------------------------------------------------------------------------------- */

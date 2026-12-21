@@ -2,6 +2,7 @@
 #include "t.h"
 
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <termios.h>
 #include <unistd.h>
@@ -264,17 +265,26 @@ TEST(lines_typed_while_the_model_works_are_read_when_it_is_done) {
                           "{'content': 'Second.'}");
     trust_with(t_tmp(), srv);
     t_term *t = in(NULL, NULL);
+    struct winsize ws = {.ws_col = 40, .ws_row = 12};
+    REQUIRE(ioctl(t_term_fd(t), TIOCSWINSZ, &ws) == 0);
     t_expect(t, "> ", 0);
     t_line(t, "start");
     t_expect(t, "$ sleep 1.5", 0);
+    const char *typed = " /not-a-command but a message long enough to wrap across the "
+                        "terminal and keep its wrap-suffix";
     t_line(t, "/status");
-    t_line(t, " /not-a-command but a message");
-    t_expect(t, "First.", 0);
-    EXPECT_CONTAINS(t_expect(t, "Second.", 0), "session  ");
+    t_line(t, typed);
+    char *before = t_expect(t, "First.", 0);
+    EXPECT_LACKS(before, "/status");                 /* kernel echo cannot collide with the response */
+    EXPECT_LACKS(before, "wrap-suffix");
+    char *after = t_expect(t, "Second.", 0);         /* readline shows the buffered lines when it reads them */
+    EXPECT_CONTAINS(after, "session  ");
+    EXPECT_CONTAINS(after, "wrap-suffix");
     EXPECT_INT_EQ(fake_count(srv), 3);
-    EXPECT_STR_EQ(last_user(fake_request(srv, 2)), "/not-a-command but a message");
+    EXPECT_STR_EQ(last_user(fake_request(srv, 2)), typed + 1);
     char *questions = asked(t_last_session());
-    EXPECT(ends_with(questions, "start\n---\n/not-a-command but a message"));
+    EXPECT(ends_with(questions, "start\n---\n/not-a-command but a message long enough to wrap across the terminal and "
+                               "keep its wrap-suffix"));
     EXPECT_INT_EQ(strstr(questions, "\n---\n") == strrchr(questions, '\n') - 4, 1);    /* two messages */
     leave(t);
     fake_stop(srv);
