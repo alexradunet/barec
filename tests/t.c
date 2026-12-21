@@ -914,6 +914,7 @@ static void isolate(const char *folder) {
     setenv("XDG_STATE_HOME", xdg_state, 1);
     unsetenv("BAREC_MEMORY_DIR");                    /* a host's memory dir must not move the tests' */
     unsetenv("BAREC_DISPLAY_DEFAULTS");              /* nor may a host's display defaults change the tests */
+    unsetenv("BAREC_AGENTS_FILE");                   /* nor must a host's global instructions enter them */
     setenv("NO_PROXY", "*", 1);
     setenv("no_proxy", "*", 1);
     unsetenv("OPENAI_API_KEY");

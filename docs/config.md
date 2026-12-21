@@ -8,7 +8,7 @@ readable by your account only (mode 0700). Nothing is read from `~/.freehand`.
 |---|---|
 | config `config.json` | your settings: the defaults of new sessions, trusted folders |
 | config `SOUL.md` | the model's persona: voice and stance, given to it at the start of every session |
-| config `AGENTS.md` | your own instructions, given to the model at the start of every session |
+| config `AGENTS.md` | your own instructions, given to the model at the start of every session (moved by `BAREC_AGENTS_FILE`) |
 | config `memory/` | the model's memory; index `MEMORY.md` in every first message (moved by `BAREC_MEMORY_DIR`) |
 | config `skills/` | your skills (see [Skills](usage.md#skills)) |
 | state `sessions/` | one directory per session |
@@ -20,6 +20,10 @@ If `BAREC_HOME` is set, all of the above lives directly in that one folder inste
 `BAREC_MEMORY_DIR`, when set to a nonempty absolute path, moves the memory folder alone to exactly that path; a
 relative or empty value counts as unset. It wins over `BAREC_HOME` for the memory folder only: `config.json`,
 `SOUL.md`, `AGENTS.md`, `skills/` and the sessions stay where they are.
+
+`BAREC_AGENTS_FILE`, when set to a nonempty absolute path, replaces the global `AGENTS.md` with exactly that file. A
+relative or empty value counts as unset. It changes no other file: project instructions still load only in trusted
+folders, and memory, skills and sessions stay where they are.
 
 ## `config.json`
 
@@ -190,6 +194,7 @@ keys above it takes the following; they are not read from your config.json, so c
 | `BAREC_HOME` | one folder for config and state together, instead of the two XDG folders |
 | `BAREC_MEMORY_DIR` | the memory folder, when an absolute path (relative or empty: unset); default config `memory/` |
 | `BAREC_DISPLAY_DEFAULTS` | absolute path to a JSON display object, layered below user `display`; set by the NixOS module |
+| `BAREC_AGENTS_FILE` | the global instructions file, when an absolute path (relative or empty: unset); default config `AGENTS.md` |
 | the variable named by `api_key_env` | the server's API key |
 | `VISUAL`, `EDITOR` | the editor `/edit` opens (`vi` without either) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | read by libcurl |

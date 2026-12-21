@@ -201,6 +201,62 @@ TEST(barec_memory_dir_relative_or_empty_keeps_the_default) {
     }
 }
 
+TEST(agents_file_defaults_to_the_config_folder) {
+    unsetenv("BAREC_AGENTS_FILE");
+    char *want = path_join(t_home(), "AGENTS.md"), *path = agents_file();
+    EXPECT_STR_EQ(path, want);
+    free(path);
+    free(want);
+    char *other = t_path("other-home");
+    setenv("BAREC_HOME", other, 1);
+    want = path_join(other, "AGENTS.md");
+    path = agents_file();
+    EXPECT_STR_EQ(path, want);                       /* the default follows config_dir() */
+    free(path);
+    free(want);
+    free(other);
+}
+
+TEST(barec_agents_file_loads_shared_instructions_in_any_folder) {
+    char *shared = t_path("shared"), *work = t_path("plain");
+    write_at(shared, "AGENTS.md", "Shared rules for every folder.\n");
+    write_at(t_home(), "AGENTS.md", "Wrong default rules.\n");
+    write_at(t_home(), "memory/MEMORY.md", "- [Shared](shared.md): memory stays independent\n");
+    mkdir_p(work, 0755);
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    char *a = fmt("BAREC_AGENTS_FILE=%s/AGENTS.md", shared);
+    t_opts opts = {.cwd = work, .env = (const char *const[]){a, NULL}};
+    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+    const char *first = first_message(srv, 0);
+    char *tag = fmt("<user_instructions path=\"%s/AGENTS.md\">\nShared rules for every folder.\n"
+                    "</user_instructions>", shared);
+    EXPECT_CONTAINS(first, tag);
+    EXPECT_LACKS(first, "Wrong default rules");
+    char *memory = fmt("<memory path=\"%s/memory/MEMORY.md\">", t_home());
+    EXPECT_CONTAINS(first, memory);                  /* only the global instructions move */
+    free(memory);
+    free(tag);
+    free(a);
+    fake_stop(srv);
+}
+
+TEST(barec_agents_file_relative_or_empty_keeps_the_default) {
+    char *shared = t_path("shared/AGENTS.md"), *def = path_join(t_home(), "AGENTS.md");
+    setenv("BAREC_AGENTS_FILE", shared, 1);
+    char *path = agents_file();
+    EXPECT_STR_EQ(path, shared);
+    free(path);
+    const char *values[] = {"relative/AGENTS.md", ""};
+    for (size_t i = 0; i < 2; i++) {
+        setenv("BAREC_AGENTS_FILE", values[i], 1);
+        path = agents_file();
+        EXPECT_STR_EQ(path, def);
+        free(path);
+    }
+    free(def);
+    free(shared);
+}
+
 /* ---- the first message ----------------------------------------------------------------------------------------- */
 TEST(context_block_is_recorded_in_a_trusted_project) {
     char *repo = project(), *cwd = path_join(repo, "pkg/deep");

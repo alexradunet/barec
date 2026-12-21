@@ -190,6 +190,8 @@ char *sessions_dir(void);
 /* The model's memory (MEMORY.md and its files): $BAREC_MEMORY_DIR when set to a nonempty absolute path, else
    config_dir()/memory; a relative or empty BAREC_MEMORY_DIR counts as unset. */
 char *memory_dir(void);
+/* The person's global instructions: $BAREC_AGENTS_FILE when set to an absolute path, else config_dir()/AGENTS.md. */
+char *agents_file(void);
 /* The person's config.json: {} when absent; NULL with *error set when it cannot be used. */
 cJSON *read_settings(char **error);
 cJSON *load_settings(void);

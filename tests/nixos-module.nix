@@ -1,6 +1,6 @@
 { pkgs, lib, module }:
 let
-  evaluate = display: memoryDir:
+  evaluate = display: memoryDir: agentsFile:
     (lib.evalModules {
       modules = [
         { _module.args = { inherit pkgs lib; }; }
@@ -13,15 +13,15 @@ let
           config.programs.barec = {
             enable = true;
             package = pkgs.hello;
-            inherit display memoryDir;
+            inherit display memoryDir agentsFile;
           };
         }
       ];
     }).config;
-  plain = evaluate null null;
-  displayOnly = evaluate { theme = "dark"; colors = { reply = "35"; }; } null;
-  memoryOnly = evaluate null "/tmp/barec-memory";
-  combined = evaluate { colors = { tool = "38;5;200"; }; } "/tmp/barec-memory";
+  plain = evaluate null null null;
+  displayOnly = evaluate { theme = "dark"; colors = { reply = "35"; }; } null null;
+  memoryOnly = evaluate null "/tmp/barec-memory" null;
+  combined = evaluate { colors = { tool = "38;5;200"; }; } "/tmp/barec-memory" "/tmp/barec-agents/AGENTS.md";
   onlyPackage = config: builtins.head config.environment.systemPackages;
   displayPackage = onlyPackage displayOnly;
   combinedPackage = onlyPackage combined;
@@ -34,6 +34,7 @@ pkgs.runCommand "barec-nixos-module-test" { } ''
   combined_wrapper=${combinedPackage}/bin/barec
   grep -q '^export BAREC_MEMORY_DIR=' "$combined_wrapper"
   grep -q '^export BAREC_DISPLAY_DEFAULTS=' "$combined_wrapper"
+  grep -q "^export BAREC_AGENTS_FILE='/tmp/barec-agents/AGENTS.md'$" "$combined_wrapper"
   display_json=$(awk -F"'" '/^export BAREC_DISPLAY_DEFAULTS=/{print $2}' "$display_wrapper")
   combined_json=$(awk -F"'" '/^export BAREC_DISPLAY_DEFAULTS=/{print $2}' "$combined_wrapper")
   test -n "$display_json"

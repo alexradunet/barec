@@ -39,6 +39,14 @@ char *memory_dir(void) {
     return out;
 }
 
+char *agents_file(void) {
+    const char *named = getenv("BAREC_AGENTS_FILE");
+    if (named && *named == '/') return xstrdup(named);
+    char *home = config_dir(), *out = path_join(home, "AGENTS.md");
+    free(home);
+    return out;
+}
+
 /* What the program writes: sessions. Sessions under it are written with the default umask: the directory keeps other
    accounts out. */
 char *state_dir(void) {
