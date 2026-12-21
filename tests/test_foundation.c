@@ -179,6 +179,74 @@ TEST(settings_file) {
     EXPECT_CONTAINS(error, "must hold a JSON object");
 }
 
+TEST(display_config_validation_and_layering) {
+    DisplayConfig config;
+    display_config_init(&config);
+    char *error = NULL;
+    cJSON *object = J("{'theme': 'dark', 'colors': {'reply': '35', 'user': '1;95', "
+                      "'add': '38;2;1;2;3', 'del': '38;5;200'}}");
+    REQUIRE(display_config_apply(&config, object, &error) == 0);
+    EXPECT_INT_EQ(config.theme, DISPLAY_THEME_DARK);
+    EXPECT_STR_EQ(config.reply, "35");
+    EXPECT_STR_EQ(config.user, "1;95");
+    EXPECT_STR_EQ(config.add, "38;2;1;2;3");
+    EXPECT_STR_EQ(config.del, "38;5;200");
+    cJSON_Delete(object);
+    static const char *const bad[] = {
+        "{'theme': 'blue'}", "{'colors': []}", "{'colors': {'reply': 34}}",
+        "{'colors': {'reply': ''}}", "{'colors': {'reply': '34;'}}",
+        "{'colors': {'reply': '34;;31'}}", "{'colors': {'reply': '256'}}",
+        "{'colors': {'reply': '1;2;3;4;5;6;7;8;9'}}",
+        "{'colors': {'reply': '34\\u001b[31m'}}", "{'colors': {'unknown': '34'}}",
+        "{'unknown': true}", NULL
+    };
+    for (size_t i = 0; bad[i]; i++) {
+        object = J(bad[i]);
+        EXPECT(display_config_apply(&config, object, &error) != 0);
+        EXPECT(error != NULL);
+        EXPECT_STR_EQ(config.reply, "35");       /* a rejected object changes nothing */
+        free(error);
+        error = NULL;
+        cJSON_Delete(object);
+    }
+    object = J("{'theme': 'light', 'colors': {'reply': null, 'tool': '38;5;201'}}");
+    REQUIRE(display_config_apply(&config, object, &error) == 0);
+    EXPECT_INT_EQ(config.theme, DISPLAY_THEME_LIGHT);
+    EXPECT(config.reply == NULL);
+    EXPECT_STR_EQ(config.user, "1;95");           /* omitted roles retain the earlier layer */
+    EXPECT_STR_EQ(config.tool, "38;5;201");
+    cJSON_Delete(object);
+    display_config_free(&config);
+}
+
+TEST(display_defaults_are_layered_below_user_json) {
+    char *path = t_path("display-defaults.json");
+    t_write(path, "{\"theme\":\"dark\",\"colors\":{\"reply\":\"31\",\"tool\":\"32\"}}");
+    REQUIRE(setenv("BAREC_DISPLAY_DEFAULTS", path, 1) == 0);
+    cJSON *user = J("{'display': {'theme': 'light', 'colors': {'reply': '35'}}}");
+    DisplayConfig config;
+    char *error = NULL;
+    REQUIRE(display_config_load(&config, user, &error) == 0);
+    EXPECT_INT_EQ(config.theme, DISPLAY_THEME_LIGHT);
+    EXPECT_STR_EQ(config.reply, "35");
+    EXPECT_STR_EQ(config.tool, "32");
+    display_config_free(&config);
+    cJSON_Delete(user);
+    user = J("{'display': {'colors': {'tool': null}}}");
+    REQUIRE(display_config_load(&config, user, &error) == 0);
+    EXPECT_INT_EQ(config.theme, DISPLAY_THEME_DARK);
+    EXPECT_STR_EQ(config.reply, "31");
+    EXPECT(config.tool == NULL);                   /* null clears the inherited override */
+    display_config_free(&config);
+    cJSON_Delete(user);
+    REQUIRE(setenv("BAREC_DISPLAY_DEFAULTS", "relative", 1) == 0);
+    EXPECT(display_config_load(&config, NULL, &error) != 0);
+    EXPECT_CONTAINS(error, "absolute path");
+    free(error);
+    unsetenv("BAREC_DISPLAY_DEFAULTS");
+    free(path);
+}
+
 /* An element count times its size that overflows size_t stops barec, instead of allocating a short block that later
    writes run past. */
 TEST(xreallocarray_grows_and_aborts_on_overflow) {

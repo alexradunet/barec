@@ -10,5 +10,7 @@
 int fuzz_sse(const uint8_t *data, size_t n);
 int fuzz_markdown(const uint8_t *data, size_t n);
 int fuzz_json(const uint8_t *data, size_t n);
+int fuzz_osc11(const uint8_t *data, size_t n);
+int fuzz_display_config(const uint8_t *data, size_t n);
 
 #endif

@@ -63,7 +63,7 @@ static void json_event(void *ctx, const char *kind, const cJSON *data) {
 /* Run one message in a session without the interface: the task of a new session, or the next message of an earlier
    one (overrides: the settings given for this run). *answer is malloc'd. */
 static int run_headless(const char *dir, bool as_json, bool resumed, const char *text, const cJSON *overrides,
-                        char **answer) {
+                        const DisplayConfig *display, char **answer) {
     *answer = NULL;
     Agent *a = agent_new(dir);
     a->log_to_stderr = false;
@@ -78,7 +78,7 @@ static int run_headless(const char *dir, bool as_json, bool resumed, const char 
     const cJSON *f;
     cJSON_ArrayForEach(f, overrides) jset(a->cfg, f->string, cJSON_Duplicate(f, true));
     Renderer renderer;
-    render_init(&renderer, stderr);
+    render_init(&renderer, stderr, display);
     renderer.show_thinking = jget_truthy(a->cfg, "show_thinking");
     JsonOut json = {stdout, false};
     /* `--json` prints the events on stdout, and nothing is drawn on stderr */
@@ -126,7 +126,7 @@ static int run_headless(const char *dir, bool as_json, bool resumed, const char 
 /* Headless: one task, activity on stderr, the model's final reply on stdout. With cont or resume the task is the
    next message of an earlier session; `-` reads the task from standard input. */
 static int run_print(const char *given, const char *cwd, cJSON *overrides, bool as_json, bool cont,
-                     const char *resume, bool fork) {
+                     const char *resume, bool fork, const DisplayConfig *display) {
     char *bare = str_strip(given), *task = !strcmp(bare, "-") ? read_stdin(NULL) : xstrdup(given);
     free(bare);
     char *trimmed = str_strip(task);
@@ -167,7 +167,7 @@ static int run_print(const char *given, const char *cwd, cJSON *overrides, bool 
             free(joined);
         }
         sl_free(&flags);
-        rc = run_headless(d, as_json, true, task, overrides, &summary);
+        rc = run_headless(d, as_json, true, task, overrides, display, &summary);
     } else {
         bool trusted = trust_level(cwd) == 1;
         /* Nobody is asked here, so without this line the project's instructions would just quietly be missing. */
@@ -181,7 +181,7 @@ static int run_print(const char *given, const char *cwd, cJSON *overrides, bool 
             return EXIT_ERROR;
         }
         char *text = fmt("%s\n", task);           /* a task ends its line, as it was always sent */
-        rc = run_headless(d, as_json, false, text, NULL, &summary);
+        rc = run_headless(d, as_json, false, text, NULL, display, &summary);
         free(text);
     }
     /* the answer is what stdout is for: `x=$(barec -p ...)` must not take an error for one */
@@ -294,6 +294,16 @@ int main(int argc, char **argv) {
         cJSON_Delete(overrides);
         return EXIT_ERROR;
     }
+    free(error);
+    error = NULL;
+    DisplayConfig display;
+    if (display_config_load(&display, settings, &error) != 0) {
+        fprintf(stderr, "%s\n", error ? error : "invalid display settings");
+        free(error);
+        cJSON_Delete(settings);
+        cJSON_Delete(overrides);
+        return EXIT_ERROR;
+    }
     cJSON_Delete(settings);
     int rc;
     if (i < argc && is_command(argv[i])) {
@@ -306,9 +316,10 @@ int main(int argc, char **argv) {
         if (i < argc) rc = usage_error("unrecognized arguments:", argv[i]);
         else if (first && task)
             rc = usage_error("give the task once: after -p, or as a first message without -p", NULL);
-        else if (task) rc = run_print(task, cwd, overrides, as_json, cont, resume, fork);
-        else rc = run_interactive(cwd, first, overrides, cont, resume, fork);
+        else if (task) rc = run_print(task, cwd, overrides, as_json, cont, resume, fork, &display);
+        else rc = run_interactive(cwd, first, overrides, cont, resume, fork, &display);
     }
+    display_config_free(&display);
     cJSON_Delete(overrides);
     return rc;
 }

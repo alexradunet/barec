@@ -36,3 +36,11 @@ TEST(fuzz_corpus_markdown) {
 TEST(fuzz_corpus_json) {
     EXPECT(replay("json", fuzz_json) > 0);
 }
+
+TEST(fuzz_corpus_osc11) {
+    EXPECT(replay("osc11", fuzz_osc11) > 0);
+}
+
+TEST(fuzz_corpus_display_config) {
+    EXPECT(replay("display_config", fuzz_display_config) > 0);
+}

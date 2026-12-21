@@ -28,6 +28,14 @@ static t_term *in(const char *cwd, const char *const *env) {
     return TERM_START0(&opts);
 }
 
+static int osc_query_count(const t_term *t) {
+    static const char query[] = "\x1b]11;?\x1b\\";
+    int count = 0;
+    const char *raw = t_term_raw(t), *at = raw;
+    while ((at = strstr(at, query))) count++, at += sizeof query - 1;
+    return count;
+}
+
 /* The person's messages in a transcript, without harness notes, joined by "\n---\n". */
 static char *asked(const char *d) {
     strlist out = {0};
@@ -717,6 +725,144 @@ TEST(a_color_terminal_keeps_the_conversation_at_the_margin) {
     EXPECT_CONTAINS(t_screen(t), "> ");
     EXPECT_CONTAINS(t_screen(t), "working\xe2\x80\xa6");
     EXPECT_CONTAINS(t_screen(t), "running\xe2\x80\xa6");
+    fake_stop(srv);
+}
+
+TEST(osc11_light_reply_selects_the_light_palette) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "\x1b]11;rgb:ffff/");
+    sleep_s(0.03);                                  /* a reply split across terminal reads */
+    t_send(t, "ffff/ffff\x1b\\");
+    t_expect(t, "> ", 2);
+    t_line(t, "hello");
+    t_expect(t, "Ok.", 2);
+    EXPECT_CONTAINS(t_term_raw(t), "\033[0;38;5;25mOk.");
+    EXPECT_INT_EQ(osc_query_count(t), 1);
+    leave(t);
+    struct termios tio;
+    REQUIRE(tcgetattr(t_term_fd(t), &tio) == 0);
+    EXPECT((tio.c_lflag & ICANON) && (tio.c_lflag & ECHO));
+    t_term_close(t);
+    fake_stop(srv);
+}
+
+TEST(osc11_dark_bel_reply_selects_the_dark_palette) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "\x1b]11;rgb:00/00/00\a");
+    t_expect(t, "> ", 2);
+    t_line(t, "hello");
+    t_expect(t, "Ok.", 2);
+    EXPECT_CONTAINS(t_term_raw(t), "\033[0;38;5;75mOk.");
+    leave(t);
+    fake_stop(srv);
+}
+
+TEST(osc11_timeout_falls_back_to_colorfgbg) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", "COLORFGBG=0;15", NULL}};
+    t_term *t = TERM_START0(&color);
+    t_expect(t, "> ", 2);                         /* no answer: the short query times out */
+    t_line(t, "hello");
+    t_expect(t, "Ok.", 2);
+    EXPECT_CONTAINS(t_term_raw(t), "\033[0;38;5;25mOk.");
+    EXPECT_INT_EQ(osc_query_count(t), 1);
+    leave(t);
+    fake_stop(srv);
+}
+
+TEST(late_osc11_reply_is_filtered_before_readline) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    t_expect(t, "> ", 2);                         /* let the initial query time out */
+    t_send(t, "\x1b]11;rgb:ffff/ffff/ffff\a");
+    t_send(t, "hello\n");
+    t_expect(t, "Ok.", 2);
+    EXPECT(ends_with(t_content(fake_request(srv, 0), 1), "hello"));
+    EXPECT_LACKS(t_screen(t), "rgb:");
+    leave(t);
+    fake_stop(srv);
+}
+
+TEST(osc11_malformed_reply_uses_the_fallback_without_echo) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", "COLORFGBG=0;15", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "\x1b]11;rgb:00000/0/0\a");
+    t_expect(t, "> ", 2);
+    t_line(t, "hello");
+    t_expect(t, "Ok.", 2);
+    EXPECT_CONTAINS(t_term_raw(t), "\033[0;38;5;25mOk.");
+    EXPECT_LACKS(t_screen(t), "00000");
+    leave(t);
+    fake_stop(srv);
+}
+
+TEST(an_explicit_theme_skips_the_query) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    char *more = fmt("{'api_base': '%s', 'display': {'theme': 'dark', 'colors': {'reply': '35'}}}", fake_base(srv));
+    t_trust(t_tmp(), more);
+    free(more);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", "COLORFGBG=0;15", NULL}};
+    t_term *t = TERM_START0(&color);
+    t_expect(t, "> ", 2);
+    EXPECT_INT_EQ(osc_query_count(t), 0);
+    t_line(t, "hello");
+    t_expect(t, "Ok.", 2);
+    EXPECT_CONTAINS(t_term_raw(t), "\033[0;35mOk.");
+    leave(t);
+    fake_stop(srv);
+}
+
+TEST(nixos_display_defaults_and_user_overrides_reach_the_renderer) {
+    fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'true'}]]}", "{'content': 'Ok.'}");
+    char *defaults = t_path("nixos-display.json");
+    t_write(defaults, "{\"theme\":\"dark\",\"colors\":{\"reply\":\"31\",\"tool\":\"32\"}}");
+    char *more = fmt("{'api_base': '%s', 'display': {'colors': {'reply': '35'}}}", fake_base(srv));
+    t_trust(t_tmp(), more);
+    free(more);
+    char *env = fmt("BAREC_DISPLAY_DEFAULTS=%s", defaults);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", env, NULL}};
+    t_term *t = TERM_START0(&color);
+    t_expect(t, "> ", 2);
+    EXPECT_INT_EQ(osc_query_count(t), 0);           /* the inherited explicit dark theme skips OSC */
+    t_line(t, "hello");
+    t_expect(t, "Ok.", 2);
+    EXPECT_CONTAINS(t_term_raw(t), "\033[1;32m[bash]"); /* tool inherits the NixOS default */
+    EXPECT_CONTAINS(t_term_raw(t), "\033[0;35mOk.");   /* reply wins in user JSON */
+    leave(t);
+    free(env);
+    free(defaults);
+    fake_stop(srv);
+}
+
+TEST(input_during_the_query_is_replayed_to_readline) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "hello\n");                         /* no OSC answer: the first byte aborts the probe */
+    t_expect(t, "Ok.", 2);
+    EXPECT_CONTAINS(t_content(fake_request(srv, 0), 1), "hello");
+    EXPECT_INT_EQ(osc_query_count(t), 1);
+    leave(t);
     fake_stop(srv);
 }
 

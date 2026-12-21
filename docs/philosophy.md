@@ -154,3 +154,8 @@ When something seems missing, ask in this order:
 
 Only a feature that passes all four goes into the binary, built directly as a feature, never as a framework for
 features.
+
+The global display palette is an approved, narrow exception to the fourth question. A color preference can indeed be
+configured once and forgotten, but automatic background adaptation recurs whenever the person changes terminal
+themes. The exception is limited to the person's display: it has no session-setting, model-context or harness-decision
+path, and it does not add a richer terminal UI.

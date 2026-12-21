@@ -57,6 +57,13 @@
         default = mkBarec pkgs;
       });
 
+      checks = forAllSystems (pkgs: {
+        nixosModule = import ./tests/nixos-module.nix {
+          inherit pkgs lib;
+          module = self.nixosModules.default;
+        };
+      });
+
       devShells = forAllSystems (pkgs: {
         # What the README asks for (a C compiler, GNU make, the libcurl and
         # readline headers), provided from the store instead of /usr/include.
@@ -78,14 +85,27 @@
       nixosModules.default = { pkgs, lib, config, ... }:
         let
           cfg = config.programs.barec;
+          colorRoles = [ "user" "chrome" "rail" "add" "del" "reply" "tool" ];
+          displayDefaults =
+            if cfg.display == null then null
+            else pkgs.writeText "barec-display-defaults.json"
+              (builtins.toJSON {
+                theme = cfg.display.theme;
+                colors = lib.filterAttrs (name: value: value != null) cfg.display.colors;
+              });
+          wrapperArgs =
+            lib.optional (cfg.memoryDir != null)
+              "--set BAREC_MEMORY_DIR ${lib.escapeShellArg cfg.memoryDir}"
+            ++ lib.optional (displayDefaults != null)
+              "--set BAREC_DISPLAY_DEFAULTS ${lib.escapeShellArg "${displayDefaults}"}";
           installedPackage =
-            if cfg.memoryDir == null then cfg.package
-            else pkgs.runCommand "barec-memory-dir"
+            if wrapperArgs == [] then cfg.package
+            else pkgs.runCommand "barec-wrapper"
               { nativeBuildInputs = [ pkgs.makeWrapper ]; inherit (cfg.package) meta; }
               ''
                 mkdir -p $out/bin
                 makeWrapper ${lib.getExe cfg.package} $out/bin/barec \
-                  --set BAREC_MEMORY_DIR ${lib.escapeShellArg cfg.memoryDir}
+                  ${lib.concatStringsSep " " wrapperArgs}
               '';
         in
         {
@@ -103,6 +123,31 @@
               default = null;
               example = lib.literalExpression ''"/myno/memory"'';
               description = "Absolute runtime path for Barec memory. Null keeps config_dir()/memory.";
+            };
+            display = lib.mkOption {
+              type = lib.types.nullOr (lib.types.submodule {
+                options = {
+                  theme = lib.mkOption {
+                    type = lib.types.enum [ "auto" "dark" "light" ];
+                    default = "auto";
+                    description = "Terminal background mode. Auto queries OSC 11, then uses COLORFGBG.";
+                  };
+                  colors = lib.mkOption {
+                    type = lib.types.submodule {
+                      options = lib.genAttrs colorRoles (name: lib.mkOption {
+                        type = lib.types.nullOr lib.types.str;
+                        default = null;
+                        description = "SGR parameters for the ${name} role; null keeps the built-in value.";
+                      });
+                    };
+                    default = {};
+                    description = "Optional per-role SGR color overrides.";
+                  };
+                };
+              });
+              default = null;
+              example = { theme = "auto"; colors = { reply = "35"; }; };
+              description = "Global display defaults, layered below the user's config.json display object.";
             };
           };
           config = lib.mkIf cfg.enable {

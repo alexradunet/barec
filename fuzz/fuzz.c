@@ -65,6 +65,31 @@ int fuzz_json(const uint8_t *data, size_t n) {
     return 0;
 }
 
+/* A terminal reply is length-delimited, so NUL and fragmented prefixes are ordinary fuzz input. */
+int fuzz_osc11(const uint8_t *data, size_t n) {
+    size_t used = 0, cut = n ? data[0] % n : 0;
+    osc11_theme((const char *)data, cut, &used);
+    osc11_theme((const char *)data, n, &used);
+    return 0;
+}
+
+/* The display schema is another parser of a file outside the program's control. */
+int fuzz_display_config(const uint8_t *data, size_t n) {
+    char *raw = text_of(data, n);
+    cJSON *object = cJSON_ParseWithOpts(raw, NULL, true);
+    if (object) {
+        DisplayConfig config;
+        display_config_init(&config);
+        char *error = NULL;
+        display_config_apply(&config, object, &error);
+        free(error);
+        display_config_free(&config);
+        cJSON_Delete(object);
+    }
+    free(raw);
+    return 0;
+}
+
 #ifdef FUZZ_TARGET
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t n);
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t n) {

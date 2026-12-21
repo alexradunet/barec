@@ -18,10 +18,6 @@
    sent, the Markdown accents of a reply, its rails, the diff's added and removed lines, the reply's own text and
    mark, and a command with its output. 256-color indexes follow hax, which picked them to read on a dark and on a
    light background. */
-typedef struct {
-    const char *user, *chrome, *rail, *add, *del, *reply, *tool;
-} Palette;
-
 static const Palette PALETTES[] = {
     {"95", "36", "2;36", "32", "31", "34", "33"},                                           /* 16 colors */
     {"38;5;173", "38;5;37", "38;5;66", "38;5;34", "38;5;160", "38;5;75", "38;5;185"},       /* 256, dark background */
@@ -36,25 +32,97 @@ static const Palette PALETTES[] = {
 #define REPLY_MARK "\xe2\x9d\xaf "  /* ❯, outside the interactive display */
 #define USER_MARK "\xe2\x96\x8c"    /* ▌, outside the interactive display */
 
-static int pick_theme(void) {
-    const char *term = getenv("TERM"), *colorterm = getenv("COLORTERM"), *fgbg = getenv("COLORFGBG");
-    if (!(term && strstr(term, "256color")) && !(colorterm && *colorterm)) return 0;
-    return fgbg && (ends_with(fgbg, ";7") || ends_with(fgbg, ";15")) ? 2 : 1;
+static bool light_background_env(void) {
+    const char *fgbg = getenv("COLORFGBG");
+    return fgbg && (ends_with(fgbg, ";7") || ends_with(fgbg, ";15"));
 }
 
-void render_init(Renderer *r, FILE *out) {
+void render_set_theme(Renderer *r, int theme) {
+    int count = (int)(sizeof PALETTES / sizeof *PALETTES);
+    r->theme = theme >= 0 && theme < count ? theme : 0;
+    r->palette = PALETTES[r->theme];
+    if (!r->display) return;
+    if (r->display->user) r->palette.user = r->display->user;
+    if (r->display->chrome) r->palette.chrome = r->display->chrome;
+    if (r->display->rail) r->palette.rail = r->display->rail;
+    if (r->display->add) r->palette.add = r->display->add;
+    if (r->display->del) r->palette.del = r->display->del;
+    if (r->display->reply) r->palette.reply = r->display->reply;
+    if (r->display->tool) r->palette.tool = r->display->tool;
+}
+
+void render_init(Renderer *r, FILE *out, const DisplayConfig *display) {
     memset(r, 0, sizeof *r);
     r->out = out;
-    const char *term = getenv("TERM");
+    r->display = display;               /* borrowed: the front end keeps it until rendering is done */
+    const char *term = getenv("TERM"), *colorterm = getenv("COLORTERM");
+    r->wide = (term && strstr(term, "256color")) || (colorterm && *colorterm);
     r->color = isatty(fileno(out)) && !getenv("NO_COLOR") && term && strcmp(term, "dumb");
-    r->theme = pick_theme();
+    r->theme_auto = !display || display->theme == DISPLAY_THEME_AUTO;
+    int theme = 0;
+    if (r->wide) {
+        if (display && display->theme == DISPLAY_THEME_DARK) theme = 1;
+        else if (display && display->theme == DISPLAY_THEME_LIGHT) theme = 2;
+        else theme = light_background_env() ? 2 : 1;
+    }
+    render_set_theme(r, theme);
     r->tools = TOOLS_TAIL;
     r->show_thinking = true;
     r->markdown = isatty(fileno(out));    /* a person reads it; a pipe or a file gets the text as written */
 }
 
 static const Palette *pal(const Renderer *r) {
-    return &PALETTES[r->theme >= 0 && r->theme < 3 ? r->theme : 0];
+    return &r->palette;
+}
+
+static int osc_hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* Parse one xterm background reply, including a partial one. Components may have 1-4 hex digits; both BEL and ST
+   terminators are accepted. The integer luma threshold is middle gray, with no floating-point or allocation needed. */
+int osc11_theme(const char *data, size_t len, size_t *used) {
+    static const char prefix[] = "\x1b]11;rgb:";
+    if (used) *used = 0;
+    if (!data) return OSC11_INVALID;
+    size_t at = 0;
+    for (; at < sizeof prefix - 1; at++) {
+        if (at == len) return OSC11_INCOMPLETE;
+        if (data[at] != prefix[at]) return OSC11_INVALID;
+    }
+    unsigned long rgb[3];
+    for (int i = 0; i < 3; i++) {
+        unsigned long value = 0;
+        int digits = 0;
+        while (at < len && digits < 4 && osc_hex(data[at]) >= 0) {
+            value = value * 16 + (unsigned)osc_hex(data[at]);
+            at++;
+            digits++;
+        }
+        if (at < len && osc_hex(data[at]) >= 0) return OSC11_INVALID;
+        if (!digits) return at == len ? OSC11_INCOMPLETE : OSC11_INVALID;
+        if (at == len) return OSC11_INCOMPLETE;
+        if (i < 2) {
+            if (data[at] != '/') return OSC11_INVALID;
+            at++;
+        }
+        unsigned long max = (1UL << (4 * digits)) - 1;
+        rgb[i] = value * 65535UL / max;
+    }
+    if (data[at] == '\a') at++;
+    else {
+        if (data[at] != '\x1b') return OSC11_INVALID;
+        at++;
+        if (at == len) return OSC11_INCOMPLETE;
+        if (data[at] != '\\') return OSC11_INVALID;
+        at++;
+    }
+    if (used) *used = at;
+    unsigned long luma = (2126 * rgb[0] + 7152 * rgb[1] + 722 * rgb[2]) / 10000;
+    return luma >= 32768 ? OSC11_LIGHT : OSC11_DARK;
 }
 
 void render_write(Renderer *r, const char *text) {

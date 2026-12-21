@@ -194,6 +194,22 @@ char *memory_dir(void);
 cJSON *read_settings(char **error);
 cJSON *load_settings(void);
 int save_setting(const char *key, cJSON *value, char **error);  /* takes value */
+
+/* Display preferences are global, unlike SETTINGS: they never enter a session's config or the model's context. */
+enum { DISPLAY_THEME_AUTO, DISPLAY_THEME_DARK, DISPLAY_THEME_LIGHT };
+typedef struct {
+    int theme;
+    char *user, *chrome, *rail, *add, *del, *reply, *tool;   /* owned; NULL keeps the built-in palette value */
+} DisplayConfig;
+/* Initialize before apply/load; free releases every color string. load initializes config itself. */
+void display_config_init(DisplayConfig *config);
+void display_config_free(DisplayConfig *config);
+/* Validate and layer one display object over an initialized config. On error, config is unchanged and *error is
+   allocated. */
+int display_config_apply(DisplayConfig *config, const cJSON *object, char **error);
+/* Built-ins, then $BAREC_DISPLAY_DEFAULTS (a JSON display object), then the user's config.json display object. */
+int display_config_load(DisplayConfig *config, const cJSON *user_settings, char **error);
+
 typedef struct {
     const char *key;
     enum { ST_STR, ST_NUM, ST_BOOL, ST_ANY } type;
@@ -391,11 +407,18 @@ enum { TOOLS_BRIEF, TOOLS_TAIL, TOOLS_FULL };    /* how much of a command's outp
 enum { BLOCK_NONE, BLOCK_USER, BLOCK_THINK, BLOCK_TEXT, BLOCK_TOOL, BLOCK_TOOL_DONE, BLOCK_NOTE };
 
 typedef struct {
+    const char *user, *chrome, *rail, *add, *del, *reply, *tool;
+} Palette;
+
+typedef struct {
     FILE *out;
+    const DisplayConfig *display;   /* borrowed: it must outlive the renderer */
+    Palette palette;
     bool color, midline, thinking;
     bool interactive;               /* the margin-aligned scrolling REPL, not another front end */
     bool said;                      /* reply text was shown since this was last cleared */
     int theme;                      /* the palette when color is on: 16 colors, 256 on dark, 256 on light */
+    bool theme_auto, wide;          /* may OSC 11 choose dark/light; whether those palettes exist */
     int tools;                      /* TOOLS_*; only what the person sees: the model's copy is whole */
     bool show_thinking;
     bool live;                      /* may draw the working row, which is erased before the next output */
@@ -414,7 +437,11 @@ typedef struct {
     bool md_drawing;
 } Renderer;
 
-void render_init(Renderer *r, FILE *out);
+void render_init(Renderer *r, FILE *out, const DisplayConfig *display);
+void render_set_theme(Renderer *r, int theme);
+enum { OSC11_INVALID = -1, OSC11_INCOMPLETE = 0, OSC11_DARK = 1, OSC11_LIGHT = 2 };
+/* One incremental xterm OSC 11 reply; non-NULL *used gets its length when a complete reply returns dark or light. */
+int osc11_theme(const char *data, size_t len, size_t *used);
 void render_event(void *ctx, const char *kind, const cJSON *data);     /* an observer_fn */
 void render_close_line(Renderer *r);
 void render_write(Renderer *r, const char *text);
@@ -431,7 +458,8 @@ char *edit_note(const cJSON *data);
 bool is_command(const char *word);
 int run_command(int argc, char **argv, const cJSON *overrides);
 void command_usage(FILE *out);                                  /* the subcommands, one line each */
-int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool cont, const char *resume, bool fork);
+int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool cont, const char *resume, bool fork,
+                    const DisplayConfig *display);
 extern const char PROMPT_MD[];
 extern const unsigned int PROMPT_MD_LEN;
 extern const char SKILL_CONTEXT_MD[];   /* skills/context/SKILL.md */

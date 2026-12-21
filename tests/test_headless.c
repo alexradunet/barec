@@ -248,6 +248,26 @@ TEST(settings_give_the_address_and_the_model) {
     fake_stop(srv);
 }
 
+TEST(display_settings_stay_out_of_session_and_model) {
+    fake_chat *srv = FAKE("{'content': 'hi'}");
+    settings_with(srv, "{'display': {'theme': 'dark', 'colors': {'reply': '38;5;213'}}}");
+    EXPECT_EXIT(BAREC("-p", "hello"), 0);
+    char *dir = t_last_session(), *path = config_of(dir), *raw = t_read(path);
+    EXPECT_LACKS(raw, "display");
+    EXPECT_LACKS(raw, "38;5;213");
+    char *sent = t_dump(fake_request(srv, 0));
+    EXPECT_LACKS(sent, "display");
+    EXPECT_LACKS(sent, "38;5;213");
+    free(sent);
+    free(raw);
+    free(path);
+    cJSON *cfg = read_config(dir);
+    EXPECT(cJSON_GetObjectItem(cfg, "display") == NULL);
+    cJSON_Delete(cfg);
+    free(dir);
+    fake_stop(srv);
+}
+
 TEST(model_flag_wins) {
     fake_chat *srv = FAKE("{'content': 'hi'}");
     settings_with(srv, "{'model': 'mine'}");
@@ -311,6 +331,16 @@ TEST(broken_settings_stop_before_anything_is_written) {
     EXPECT_EXIT(r, 1);
     EXPECT_CONTAINS(r.err, "config.json");
     EXPECT(!path_exists(sessions));
+}
+
+TEST(invalid_display_settings_stop_before_a_session) {
+    t_settings("{'display': {'theme': 'blue'}}");
+    char *sessions = path_join(t_home(), "sessions");
+    t_result r = BAREC("-p", "x");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "display.theme");
+    EXPECT(!path_exists(sessions));
+    free(sessions);
 }
 
 TEST(unknown_option) {

@@ -107,6 +107,8 @@ t_term *t_term_start(const t_opts *opts, const char *const *args);
 char *t_expect(t_term *t, const char *wanted, double timeout_s);   /* 0: 20 seconds */
 /* The same, but stops in front of wanted: it is still there for the next t_expect. */
 char *t_expect_before(t_term *t, const char *wanted, double timeout_s);
+char *t_expect_raw(t_term *t, const char *wanted, double timeout_s);       /* before escape sequences are stripped */
+const char *t_term_raw(const t_term *t);                                  /* including escape sequences */
 int t_term_fd(const t_term *t);                                    /* the terminal's own side, for termios */
 pid_t t_term_pid(const t_term *t);
 void t_send(t_term *t, const char *keys);

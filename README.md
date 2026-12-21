@@ -101,7 +101,9 @@ Your files live in `${XDG_CONFIG_HOME:-~/.config}/barec`: `config.json` (your de
 Sessions live in `${XDG_STATE_HOME:-~/.local/state}/barec`; a session is open in one barec
 at a time, and keeps what the next request needs rather than a history of the run
 ([docs/sessions.md](docs/sessions.md)). Every command, flag and setting is in [docs/usage.md](docs/usage.md) and
-[docs/config.md](docs/config.md).
+[docs/config.md](docs/config.md). Terminal colors and automatic dark/light adaptation are global display settings,
+available in `config.json` and as `programs.barec.display` on NixOS
+([display settings](docs/config.md#global-display-settings)).
 
 ## Models
 

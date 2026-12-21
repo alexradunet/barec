@@ -137,6 +137,178 @@ int save_setting(const char *key, cJSON *value, char **error) {
     return rc;
 }
 
+/* ---- global display preferences -------------------------------------------------------------------------------
+   These deliberately do not go through SETTINGS: a terminal's colors are not session state and must not be sent to
+   the model. A null value clears an inherited override; an omitted value leaves it alone. */
+static const char *const DISPLAY_COLORS[] = {"user", "chrome", "rail", "add", "del", "reply", "tool"};
+
+static char **display_slot(DisplayConfig *config, const char *key) {
+    if (!strcmp(key, "user")) return &config->user;
+    if (!strcmp(key, "chrome")) return &config->chrome;
+    if (!strcmp(key, "rail")) return &config->rail;
+    if (!strcmp(key, "add")) return &config->add;
+    if (!strcmp(key, "del")) return &config->del;
+    if (!strcmp(key, "reply")) return &config->reply;
+    if (!strcmp(key, "tool")) return &config->tool;
+    return NULL;
+}
+
+void display_config_init(DisplayConfig *config) {
+    memset(config, 0, sizeof *config);
+    config->theme = DISPLAY_THEME_AUTO;
+}
+
+void display_config_free(DisplayConfig *config) {
+    for (size_t i = 0; i < sizeof DISPLAY_COLORS / sizeof *DISPLAY_COLORS; i++) {
+        char **slot = display_slot(config, DISPLAY_COLORS[i]);
+        free(*slot);
+        *slot = NULL;
+    }
+    config->theme = DISPLAY_THEME_AUTO;
+}
+
+/* SGR parameters are data, not terminal text: digits and semicolons only, so a config value cannot inject a control
+   sequence. The accepted forms include 34, 1;34, 38;5;75 and 38;2;10;20;30. */
+static bool display_sgr(const char *text) {
+    size_t len = strlen(text), parts = 0;
+    if (!len || len > 63) return false;
+    unsigned value = 0;
+    bool digit = false;
+    for (const char *p = text;; p++) {
+        if (*p >= '0' && *p <= '9') {
+            digit = true;
+            value = value * 10 + (unsigned)(*p - '0');
+            if (value > 255) return false;
+            continue;
+        }
+        if (!digit || (*p && *p != ';') || (*p == ';' && !p[1])) return false;
+        if (++parts > 8) return false;
+        if (!*p) return true;
+        value = 0;
+        digit = false;
+    }
+}
+
+static int display_theme(const char *text) {
+    if (!strcmp(text, "auto")) return DISPLAY_THEME_AUTO;
+    if (!strcmp(text, "dark")) return DISPLAY_THEME_DARK;
+    if (!strcmp(text, "light")) return DISPLAY_THEME_LIGHT;
+    return -1;
+}
+
+static int display_invalid(char **error, const char *what, const char *why) {
+    if (error) *error = *what ? fmt("display.%s %s", what, why) : fmt("display %s", why);
+    return -1;
+}
+
+static int display_validate(DisplayConfig *config, const cJSON *object, char **error) {
+    if (!cJSON_IsObject(object)) return display_invalid(error, "", "must be an object");
+    const cJSON *field;
+    cJSON_ArrayForEach(field, object) {
+        if (strcmp(field->string, "theme") && strcmp(field->string, "colors"))
+            return display_invalid(error, field->string, "is not a display setting");
+    }
+    const cJSON *theme = cJSON_GetObjectItem(object, "theme");
+    if (theme && !cJSON_IsNull(theme) &&
+        (!cJSON_IsString(theme) || display_theme(theme->valuestring) < 0))
+        return display_invalid(error, "theme", "must be auto, dark or light");
+    const cJSON *colors = cJSON_GetObjectItem(object, "colors");
+    if (!colors || cJSON_IsNull(colors)) return 0;
+    if (!cJSON_IsObject(colors)) return display_invalid(error, "colors", "must be an object");
+    cJSON_ArrayForEach(field, colors) {
+        if (!display_slot(config, field->string))
+            return display_invalid(error, field->string, "is not a color role");
+        if (cJSON_IsNull(field)) continue;
+        if (!cJSON_IsString(field) || !display_sgr(field->valuestring))
+            return display_invalid(error, field->string, "must be 1-8 numeric SGR parameters separated by semicolons");
+    }
+    return 0;
+}
+
+int display_config_apply(DisplayConfig *config, const cJSON *object, char **error) {
+    if (error) *error = NULL;
+    if (display_validate(config, object, error) != 0) return -1;
+    const cJSON *theme = cJSON_GetObjectItem(object, "theme");
+    if (theme) config->theme = cJSON_IsNull(theme) ? DISPLAY_THEME_AUTO : display_theme(theme->valuestring);
+    const cJSON *colors = cJSON_GetObjectItem(object, "colors");
+    if (!colors) return 0;
+    if (cJSON_IsNull(colors)) {
+        for (size_t i = 0; i < sizeof DISPLAY_COLORS / sizeof *DISPLAY_COLORS; i++) {
+            char **slot = display_slot(config, DISPLAY_COLORS[i]);
+            free(*slot);
+            *slot = NULL;
+        }
+        return 0;
+    }
+    const cJSON *field;
+    cJSON_ArrayForEach(field, colors) {
+        char **slot = display_slot(config, field->string);
+        char *copy = cJSON_IsNull(field) ? NULL : xstrdup(field->valuestring);
+        free(*slot);
+        *slot = copy;
+    }
+    return 0;
+}
+
+static cJSON *display_defaults_read(const char *path, char **error) {
+    char *raw = read_file(path, NULL);
+    if (!raw) {
+        if (error) *error = fmt("%s cannot be read.", path);
+        return NULL;
+    }
+    cJSON *data = cJSON_ParseWithOpts(raw, NULL, true);
+    if (!data) {
+        char *why = json_error(raw);
+        if (error) *error = fmt("%s: %s", path, why ? why : "invalid JSON");
+        free(why);
+    } else if (!cJSON_IsObject(data)) {
+        if (error) *error = fmt("%s: display defaults must be a JSON object", path);
+        cJSON_Delete(data);
+        data = NULL;
+    }
+    free(raw);
+    return data;
+}
+
+int display_config_load(DisplayConfig *config, const cJSON *user_settings, char **error) {
+    if (error) *error = NULL;
+    display_config_init(config);
+    const char *path = getenv("BAREC_DISPLAY_DEFAULTS");
+    if (path && *path) {
+        if (*path != '/') {
+            if (error) *error = xstrdup("BAREC_DISPLAY_DEFAULTS must be an absolute path");
+            goto fail;
+        }
+        cJSON *defaults = display_defaults_read(path, error);
+        if (!defaults) goto fail;
+        char *why = NULL;
+        int rc = display_config_apply(config, defaults, &why);
+        cJSON_Delete(defaults);
+        if (rc != 0) {
+            if (error) *error = fmt("%s: %s", path, why ? why : "invalid display defaults");
+            free(why);
+            goto fail;
+        }
+        free(why);
+    }
+    const cJSON *display = user_settings ? cJSON_GetObjectItem(user_settings, "display") : NULL;
+    if (display) {
+        char *why = NULL;
+        if (display_config_apply(config, display, &why) != 0) {
+            char *settings = settings_path();
+            if (error) *error = fmt("%s: %s", settings, why ? why : "invalid display settings");
+            free(settings);
+            free(why);
+            goto fail;
+        }
+        free(why);
+    }
+    return 0;
+fail:
+    display_config_free(config);
+    return -1;
+}
+
 /* THE settings table. A setting is one row here and nothing else: default_config, the keys a person's config.json may
    set for new sessions, the command-line flags and the flags a resumed session ignores are all derived from it.
    def is the default as text (NULL: null); workdir's is replaced by the folder barec runs in. */

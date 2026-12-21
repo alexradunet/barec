@@ -357,7 +357,7 @@ struct t_term {
     pid_t pid;
     int fd;
     sb raw, text;                   /* what was shown, and the same without escape sequences and carriage returns */
-    size_t done, seen;              /* raw bytes stripped so far; how far t_expect has read text */
+    size_t done, seen, raw_seen;    /* raw bytes stripped; text and raw readers' positions */
     int status;                     /* -1 while running */
 };
 
@@ -421,6 +421,16 @@ static void strip_new(t_term *t) {
             t->done++;
         } else if (*p == '\x1b') {
             if (p + 1 >= end) return;
+            if (p[1] == ']') {                          /* hide only barec's OSC 11 query, not arbitrary OSC */
+                static const char query[] = "\x1b]11;?\x1b\\";
+                size_t available = (size_t)(end - p), len = sizeof query - 1;
+                size_t compare = available < len ? available : len;
+                if (!memcmp(p, query, compare)) {
+                    if (available < len) return;
+                    t->done += len;
+                    continue;
+                }
+            }
             if (p[1] != '[') {                          /* not a CSI: keep it, as the Python driver did */
                 sb_addc(&t->text, *p);
                 t->done++;
@@ -475,6 +485,27 @@ char *t_expect(t_term *t, const char *wanted, double timeout_s) {
 
 char *t_expect_before(t_term *t, const char *wanted, double timeout_s) {
     return expect_at(t, wanted, timeout_s, false);
+}
+
+char *t_expect_raw(t_term *t, const char *wanted, double timeout_s) {
+    double deadline = mono_s() + (timeout_s > 0 ? timeout_s : 20);
+    const char *at;
+    while (!(at = t->raw.s ? strstr(t->raw.s + t->raw_seen, wanted) : NULL)) {
+        double left = deadline - mono_s();
+        if (left <= 0) {
+            t_fail(__FILE__, __LINE__, "raw \"%s\" did not appear; raw output:\n%s\n---", wanted,
+                   t->raw.s ? t->raw.s + t->raw_seen : "");
+            t_stop();
+        }
+        term_read(t, left < 0.2 ? left : 0.2);
+    }
+    char *before = xstrndup(t->raw.s + t->raw_seen, (size_t)(at - t->raw.s) - t->raw_seen);
+    t->raw_seen = (size_t)(at - t->raw.s) + strlen(wanted);
+    return before;
+}
+
+const char *t_term_raw(const t_term *t) {
+    return t->raw.s ? t->raw.s : "";
 }
 
 int t_term_fd(const t_term *t) {
@@ -882,6 +913,7 @@ static void isolate(const char *folder) {
     setenv("XDG_CONFIG_HOME", xdg_config, 1);        /* in case a test unsets BAREC_HOME */
     setenv("XDG_STATE_HOME", xdg_state, 1);
     unsetenv("BAREC_MEMORY_DIR");                    /* a host's memory dir must not move the tests' */
+    unsetenv("BAREC_DISPLAY_DEFAULTS");              /* nor may a host's display defaults change the tests */
     setenv("NO_PROXY", "*", 1);
     setenv("no_proxy", "*", 1);
     unsetenv("OPENAI_API_KEY");

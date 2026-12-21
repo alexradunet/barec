@@ -30,6 +30,68 @@ default model or effort, edit `model` or `reasoning_effort` here.
 A file that is not valid JSON (or not an object) stops barec at startup, with the line and column of a syntax
 error. It is never replaced by defaults and never written over.
 
+### Global display settings
+
+The optional `display` object configures terminal colors for every run. It is read afresh at startup, is not copied
+into a session's `config.json`, and is never added to the model's context. A `display` key in a session's own file is
+ignored; edit the global file instead. For example, in `${XDG_CONFIG_HOME:-~/.config}/barec/config.json`:
+
+```json
+{
+  "display": {
+    "theme": "auto",
+    "colors": {
+      "reply": "35",
+      "user": "1;95",
+      "tool": "38;5;185"
+    }
+  }
+}
+```
+
+`theme` is `auto`, `dark` or `light` (default `auto`). On an interactive color terminal when `TERM` says `256color`
+or `COLORTERM` is set, `auto` asks the terminal its background once with OSC 11, then falls back to `COLORFGBG`, then
+to the existing default. A short timeout, a malformed or unsupported answer, or input already being typed leaves the
+fallback in place; ordinary input is left queued or replayed to readline. `dark` and `light` skip the query.
+`NO_COLOR`, `TERM=dumb`, pipes and headless runs never query the terminal.
+
+`colors` optionally overrides any of these roles after the built-in dark/light palette is selected:
+
+| Role | What it colors |
+|---|---|
+| `user` | the prompt and user mark |
+| `chrome` | Markdown accents, headings, code spans and diff hunk headers |
+| `rail` | Markdown rails and the non-interactive thinking mark |
+| `add`, `del` | added and removed diff lines |
+| `reply` | the model's reply text and mark |
+| `tool` | command labels and command-output rails |
+
+Values are SGR parameter strings, not color names: one to eight decimal parameters from 0 to 255, separated by `;`.
+Examples are `34`, `1;35`, `38;5;75` and `38;2;10;20;30`. ANSI colors still follow the terminal's palette; explicit
+256-color and RGB values are fixed. Invalid values, unknown display keys and unknown roles stop startup rather than
+emitting arbitrary terminal bytes.
+
+On NixOS, the same settings are available declaratively:
+
+```nix
+programs.barec = {
+  enable = true;
+  display = {
+    theme = "auto";
+    colors = {
+      reply = "35";
+      tool = "38;5;185";
+    };
+  };
+};
+```
+
+The module generates display defaults and wraps the package with `BAREC_DISPLAY_DEFAULTS` pointing to them. The
+layering is **built-in palette < NixOS `programs.barec.display` < user `config.json` `display`**. An omitted value
+keeps the lower layer; `null` clears an inherited override (`theme: null` restores `auto`, and `colors: null` clears
+all inherited color overrides). Other user settings, instructions, skills and memory are unaffected. A nonempty
+`BAREC_DISPLAY_DEFAULTS` must be an absolute path; an empty value is unset.
+
 ### The defaults of new sessions
 
 These keys are copied into a new session's own `config.json` when it is created (see below), with their defaults for
@@ -127,6 +189,7 @@ keys above it takes the following; they are not read from your config.json, so c
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | where the config and state folders are, when they are absolute paths |
 | `BAREC_HOME` | one folder for config and state together, instead of the two XDG folders |
 | `BAREC_MEMORY_DIR` | the memory folder, when an absolute path (relative or empty: unset); default config `memory/` |
+| `BAREC_DISPLAY_DEFAULTS` | absolute path to a JSON display object, layered below user `display`; set by the NixOS module |
 | the variable named by `api_key_env` | the server's API key |
 | `VISUAL`, `EDITOR` | the editor `/edit` opens (`vi` without either) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | read by libcurl |

@@ -10,12 +10,16 @@ typedef struct {
     size_t len;
 } Screen;
 
-static void screen_open(Screen *s, bool color) {
+static void screen_open_display(Screen *s, bool color, const DisplayConfig *display) {
     s->buf = NULL;
     s->len = 0;
-    render_init(&s->r, open_memstream(&s->buf, &s->len));
+    render_init(&s->r, open_memstream(&s->buf, &s->len), display);
     s->r.color = color;
-    s->r.theme = 0;                 /* 16 colors: the bytes below do not depend on $TERM */
+    render_set_theme(&s->r, 0);     /* 16 colors: the bytes below do not depend on $TERM */
+}
+
+static void screen_open(Screen *s, bool color) {
+    screen_open_display(s, color, NULL);
 }
 
 static const char *screen_text(Screen *s) {
@@ -401,4 +405,64 @@ TEST(held_markdown_is_drawn_when_the_turn_ends) {
     feed(&s, "reasoning", "{'delta': '**y**'}");
     render_close_line(&s.r);
     EXPECT_STR_EQ(screen_text(&s), "1. a\n2. b\n\nhmm\n\nx\n\n**y**\n");
+}
+
+TEST(display_colors_override_the_palette_and_output) {
+    DisplayConfig display;
+    display_config_init(&display);
+    display.user = xstrdup("36");
+    display.chrome = xstrdup("35");
+    display.rail = xstrdup("2;35");
+    display.add = xstrdup("34");
+    display.del = xstrdup("33");
+    display.reply = xstrdup("35");
+    display.tool = xstrdup("32");
+    Screen s;
+    screen_open_display(&s, true, &display);
+    EXPECT_STR_EQ(s.r.palette.user, "36");
+    EXPECT_STR_EQ(s.r.palette.chrome, "35");
+    EXPECT_STR_EQ(s.r.palette.rail, "2;35");
+    EXPECT_STR_EQ(s.r.palette.add, "34");
+    EXPECT_STR_EQ(s.r.palette.del, "33");
+    EXPECT_STR_EQ(s.r.palette.reply, "35");
+    EXPECT_STR_EQ(s.r.palette.tool, "32");
+    s.r.interactive = true;
+    char *mark = render_user_mark(&s.r, true);
+    EXPECT_STR_EQ(mark, "\001\033[36m\002>\001\033[0m\002 ");
+    free(mark);
+    feed(&s, "text", "{'delta': 'Hi'}");
+    render_close_line(&s.r);
+    EXPECT_CONTAINS(screen_text(&s), "\033[0;35mHi\033[0m");
+    feed(&s, "tool_start", "{'name': 'bash', 'args': {'command': 'ls'}, 'output': null}");
+    EXPECT_CONTAINS(screen_text(&s), "\033[1;32m[bash]\033[0m ls");
+    display_config_free(&display);
+}
+
+TEST(osc11_replies_are_incremental_and_classified) {
+    static const char dark[] = "\x1b]11;rgb:0000/0000/0000\a";
+    static const char light[] = "\x1b]11;rgb:ffff/ffff/ffff\x1b\\";
+    for (size_t i = 0; i < sizeof dark - 1; i++) {
+        size_t used = 99;
+        EXPECT_INT_EQ(osc11_theme(dark, i, &used), OSC11_INCOMPLETE);
+    }
+    for (size_t i = 0; i < sizeof light - 1; i++) {
+        size_t used = 99;
+        EXPECT_INT_EQ(osc11_theme(light, i, &used), OSC11_INCOMPLETE);
+    }
+    size_t used = 0;
+    EXPECT_INT_EQ(osc11_theme(dark, sizeof dark - 1, &used), OSC11_DARK);
+    EXPECT_INT_EQ(used, sizeof dark - 1);
+    EXPECT_INT_EQ(osc11_theme(light, sizeof light - 1, &used), OSC11_LIGHT);
+    EXPECT_INT_EQ(used, sizeof light - 1);
+    const char *short_light = "\x1b]11;rgb:f/f/f\a", *short_dark = "\x1b]11;rgb:0/0/0\a";
+    EXPECT_INT_EQ(osc11_theme(short_light, strlen(short_light), &used), OSC11_LIGHT);
+    EXPECT_INT_EQ(osc11_theme(short_dark, strlen(short_dark), &used), OSC11_DARK);
+    static const char trailing[] = "\x1b]11;rgb:ffff/ffff/ffff\aXYZ";
+    EXPECT_INT_EQ(osc11_theme(trailing, sizeof trailing - 1, &used), OSC11_LIGHT);
+    EXPECT_INT_EQ(used, sizeof dark - 1);
+    static const char *const bad[] = {
+        "\x1b]10;rgb:0/0/0\a", "\x1b]11;rgb:00000/0/0\a", "\x1b]11;rgb:0/0\a",
+        "\x1b]11;rgb:0/0/0x\a", "\x1b]11;rgb:0/0/0\x1bX", "\x1b]11;rgb:0//0\a", NULL
+    };
+    for (size_t i = 0; bad[i]; i++) EXPECT_INT_EQ(osc11_theme(bad[i], strlen(bad[i]), &used), OSC11_INVALID);
 }
