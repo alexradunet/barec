@@ -69,9 +69,9 @@ static void style_now(Md *m, bool force) {
     if (!m->look->color) return;
     char want[sizeof m->sgr];
     bool accent = m->heading || m->code;
+    const char *hue = accent ? m->look->accent : m->look->base;    /* an accent keeps its own color, not the reply's */
     int n = snprintf(want, sizeof want, "0%s%s%s%s%s%s", m->bold || m->heading ? ";1" : "", m->italic ? ";3" : "",
-                     m->underline ? ";4" : "", m->strike ? ";9" : "", accent ? ";" : "",
-                     accent ? m->look->accent : "");
+                     m->underline ? ";4" : "", m->strike ? ";9" : "", hue ? ";" : "", hue ? hue : "");
     if (n < 0 || (size_t)n >= sizeof want) snprintf(want, sizeof want, "0");
     if (!force && !strcmp(want, m->sgr)) return;
     if (!strcmp(want, "0") && (!*m->sgr || !strcmp(m->sgr, "0"))) {
@@ -89,8 +89,10 @@ static void colored(Md *m, const char *color, const char *text) {
 }
 
 /* ---- lines ----------------------------------------------------------------------------------------------------- */
-/* What starts a line: a rail for each quote, an item's marker on its first line and its indent after. */
+/* What starts a line: the reply's mark, a rail for each quote, an item's marker on its first line and its indent
+   after. */
 static void line_start(Md *m) {
+    if (m->look->mark) colored(m, m->look->base ? m->look->base : "0", m->look->mark);
     for (int i = 0; i < m->depth; i++) {
         Container *c = &m->c[i];
         if (c->kind == MD_BLOCK_QUOTE) {

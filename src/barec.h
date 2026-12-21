@@ -376,6 +376,7 @@ bool project_files_present(const char *cwd);
 typedef struct {
     bool color;
     const char *accent, *rail;      /* SGR parameters: headings, code spans and markers; rails and rules */
+    const char *base, *mark;        /* the reply's own text color, and the mark each of its lines starts with */
     int width;                      /* of the terminal, 0 when unknown */
 } MdLook;
 char *markdown_render(const char *text, size_t n, const MdLook *look);  /* terminal text, ending in a newline */

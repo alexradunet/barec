@@ -34,9 +34,13 @@ int fuzz_sse(const uint8_t *data, size_t n) {
     return 0;
 }
 
-/* Both looks: with color the styles are tracked, without them the structure alone is drawn. */
+/* The looks: with color the styles are tracked, without them the structure alone is drawn, and a reply's own color
+   and mark are drawn over the plain styles. */
 int fuzz_markdown(const uint8_t *data, size_t n) {
-    static const MdLook looks[] = {{true, "36", "2", 80}, {false, "", "", 0}};
+    static const MdLook looks[] = {{.color = true, .accent = "36", .rail = "2", .width = 80},
+                                   {.color = false, .accent = "", .rail = "", .width = 0},
+                                   {.color = true, .accent = "36", .rail = "2", .base = "34", .mark = "\xe2\x9d\xaf ",
+                                    .width = 80}};
     for (size_t i = 0; i < sizeof looks / sizeof *looks; i++) free(markdown_render((const char *)data, n, &looks[i]));
     return 0;
 }

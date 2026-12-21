@@ -78,9 +78,11 @@ Above the prompt you see the model's reply as it streams (its reasoning dimmed, 
 reasoning, the reply and each command. `/stats` adds a dim line after each turn with the model, the context used (of
 the window, when known) and the session's tokens; `/status` shows them at any time.
 
-On a terminal with color (not `NO_COLOR`, not `TERM=dumb`), what you sent starts with a colored `▌`. Reasoning
-lines start with a dim `┊` and are dim italic. A command's output hangs on a rail (`┌ │ └`) cut to the terminal's
-width. Output that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a `diff --git` line, as `git diff` prints)
+On a terminal with color (not `NO_COLOR`, not `TERM=dumb`), what you sent starts with a colored `▌`. Every line of a
+reply starts with `❯` and is drawn in the reply's own color, and a command's `$ command` line and the rail
+(`┌ │ └`) its output hangs on are drawn in a different color again, so a reply and a command's run never look alike.
+Reasoning lines start with a dim `┊` and are dim italic. A command's output is cut to the terminal's width. Output
+that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a `diff --git` line, as `git diff` prints)
 shows added lines green and removed ones red. While the model works, a dim spinner with `working…`, `thinking…` (when
 reasoning is hidden) or `running…` (while a command runs) holds the last line until something is shown; after 10
 seconds it counts them. Escape sequences in a

@@ -14,16 +14,18 @@
 #define FULL_HEAD 20                /* /tools full: the start of a long output, and its end */
 #define FULL_TAIL 20
 
-/* One color per role, as SGR parameters. The reply itself stays the terminal's own color: the blocks around it carry
-   the marks. 256-color indexes follow hax, which picked them to read on a dark and on a light background. */
+/* One color per role, as SGR parameters, so that a reply and a command's run are told apart at a glance: what you
+   sent, the Markdown accents of a reply, its rails, the diff's added and removed lines, the reply's own text and
+   mark, and a command with its output. 256-color indexes follow hax, which picked them to read on a dark and on a
+   light background. */
 typedef struct {
-    const char *user, *chrome, *rail, *add, *del;
+    const char *user, *chrome, *rail, *add, *del, *reply, *tool;
 } Palette;
 
 static const Palette PALETTES[] = {
-    {"95", "36", "2;36", "32", "31"},                                       /* 16 colors */
-    {"38;5;173", "38;5;37", "38;5;66", "38;5;34", "38;5;160"},              /* 256, dark background */
-    {"38;5;130", "38;5;30", "38;5;66", "38;5;28", "38;5;124"},              /* 256, light background */
+    {"95", "36", "2;36", "32", "31", "34", "33"},                                           /* 16 colors */
+    {"38;5;173", "38;5;37", "38;5;66", "38;5;34", "38;5;160", "38;5;75", "38;5;185"},       /* 256, dark background */
+    {"38;5;130", "38;5;30", "38;5;66", "38;5;28", "38;5;124", "38;5;25", "38;5;100"},       /* 256, light background */
 };
 
 #define RAIL_FIRST "\xe2\x94\x8c "  /* ┌ */
@@ -31,6 +33,7 @@ static const Palette PALETTES[] = {
 #define RAIL_LAST "\xe2\x94\x94 "   /* └ */
 #define RAIL_ONE "\xe2\x80\xba "    /* › */
 #define THINK_MARK "\xe2\x94\x8a "  /* ┊ */
+#define REPLY_MARK "\xe2\x9d\xaf "  /* ❯ */
 #define USER_MARK "\xe2\x96\x8c"    /* ▌ */
 
 static int pick_theme(void) {
@@ -283,7 +286,9 @@ static void md_draw(Renderer *r, size_t n) {
     r->md.len -= n;
     r->md_scan = r->md_scan > n ? r->md_scan - n : 0;
     int cols = columns(r);
-    MdLook look = {r->color, pal(r)->chrome, pal(r)->rail, cols};
+    MdLook look = {.color = r->color, .accent = pal(r)->chrome, .rail = pal(r)->rail,
+                   .base = r->color ? pal(r)->reply : NULL, .mark = r->color ? REPLY_MARK : NULL, .width = cols};
+    if (look.mark && cols > 2) look.width = cols - 2;    /* the mark takes the first two columns */
     char *out = markdown_render(text, n, &look);
     if (*out) {
         r->md_drawing = true;       /* what begin_block closes is the line before, not the rest of this text */
@@ -413,7 +418,7 @@ static void show_row(Renderer *r, const Row *row, size_t at, size_t n, size_t wi
                             : row->kind == LINE_HUNK ? p->chrome
                             : row->kind == LINE_HEADER ? "1"
                                                        : "2";
-        fprintf(r->out, "\033[%sm%s\033[0;%sm%s\033[0m\n", p->rail, rail, style, cut);
+        fprintf(r->out, "\033[2;%sm%s\033[0;%sm%s\033[0m\n", p->tool, rail, style, cut);
     }
     free(cut);
 }
@@ -477,7 +482,7 @@ void render_event(void *ctx, const char *kind, const cJSON *data) {
         bool more = text[first] != 0;
         text[first] = 0;
         char *cut = utf8_clip(text, 200);
-        if (r->color) fprintf(r->out, "\033[1;%sm$\033[0m %s%s\n", pal(r)->chrome, cut, more ? " \xe2\x80\xa6" : "");
+        if (r->color) fprintf(r->out, "\033[1;%sm$\033[0m %s%s\n", pal(r)->tool, cut, more ? " \xe2\x80\xa6" : "");
         else fprintf(r->out, "$ %s%s\n", cut, more ? " \xe2\x80\xa6" : "");
         render_shown(r);
         fflush(r->out);

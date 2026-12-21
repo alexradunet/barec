@@ -53,10 +53,10 @@ TEST(command_output_sits_on_a_rail) {
     feed(&s, "tool_start", "{'name': 'bash', 'args': {'command': 'ls'}, 'output': null}");
     result(&s, "$ ls\na\n[exit 0, 0.0s]");
     result(&s, "$ true\n[exit 0, 0.0s]");
-    EXPECT_STR_EQ(screen_text(&s), "\033[1;36m$\033[0m ls\n"
-                                   "\033[2;36m\xe2\x94\x8c \033[0;2ma\033[0m\n"
-                                   "\033[2;36m\xe2\x94\x94 \033[0;2m[exit 0, 0.0s]\033[0m\n"
-                                   "\033[2;36m\xe2\x80\xba \033[0;2m[exit 0, 0.0s]\033[0m\n");
+    EXPECT_STR_EQ(screen_text(&s), "\033[1;33m$\033[0m ls\n"
+                                   "\033[2;33m\xe2\x94\x8c \033[0;2ma\033[0m\n"
+                                   "\033[2;33m\xe2\x94\x94 \033[0;2m[exit 0, 0.0s]\033[0m\n"
+                                   "\033[2;33m\xe2\x80\xba \033[0;2m[exit 0, 0.0s]\033[0m\n");
 }
 
 TEST(a_diff_is_colored_and_a_list_is_not) {
@@ -129,6 +129,26 @@ TEST(thinking_has_a_mark_or_is_hidden) {
     feed(&hidden, "reasoning", "{'delta': 'secret'}");
     feed(&hidden, "text", "{'delta': 'Done.'}");
     EXPECT_STR_EQ(screen_text(&hidden), "Done.");
+}
+
+TEST(the_reply_has_its_own_mark_and_color) {
+    Screen s;
+    screen_open(&s, true);
+    s.r.markdown = true;
+    feed(&s, "text", "{'delta': 'Hi\\n\\nthere'}");
+    render_close_line(&s.r);                     /* draws what is still held */
+    const char *got = screen_text(&s);
+    /* each line starts with the mark and is drawn in the reply's color */
+    EXPECT_CONTAINS(got, "\033[0;34m\xe2\x9d\xaf \033[0m\033[0;34mHi\033[0m\n");
+    EXPECT_CONTAINS(got, "\033[0;34m\xe2\x9d\xaf \033[0m\033[0;34mthere\033[0m\n");
+
+    Screen plain;                               /* without color a reply keeps no mark */
+    screen_open(&plain, false);
+    plain.r.markdown = true;
+    feed(&plain, "text", "{'delta': 'Hi\\n\\nthere'}");
+    render_close_line(&plain.r);
+    EXPECT_LACKS(screen_text(&plain), "\xe2\x9d\xaf");
+    EXPECT_CONTAINS(screen_text(&plain), "Hi");
 }
 
 TEST(the_working_row_is_erased_by_what_comes_next) {
@@ -220,7 +240,7 @@ TEST(the_working_row_starts_where_the_next_block_will) {
 
 /* ---- Markdown -------------------------------------------------------------------------------------------------- */
 static char *md_plain(const char *text) {
-    MdLook look = {false, "36", "2;36", 40};
+    MdLook look = {.color = false, .accent = "36", .rail = "2;36", .width = 40};
     return markdown_render(text, strlen(text), &look);
 }
 
@@ -242,7 +262,7 @@ TEST(markdown_marks_give_way_to_structure) {
 }
 
 TEST(markdown_styles_with_color) {
-    MdLook look = {true, "36", "2;36", 40};
+    MdLook look = {.color = true, .accent = "36", .rail = "2;36", .width = 40};
     const char *text = "## Head\n\n**b** *i* `c` ~~s~~\n\n- item\n";
     char *got = markdown_render(text, strlen(text), &look);
     EXPECT_CONTAINS(got, "\033[0;1;36mHead\033[0m\n");
@@ -252,6 +272,18 @@ TEST(markdown_styles_with_color) {
     EXPECT_CONTAINS(got, "\033[0;9ms\033[0m");
     EXPECT_CONTAINS(got, "\033[0;36m\xe2\x80\xa2 \033[0mitem\n");
     EXPECT_LACKS(got, "`");
+    free(got);
+}
+
+TEST(markdown_reply_color_yields_to_accents) {
+    MdLook look = {.color = true, .accent = "36", .rail = "2;36", .base = "34", .mark = "\xe2\x9d\xaf ", .width = 40};
+    const char *text = "a **b** `c`\n";
+    char *got = markdown_render(text, strlen(text), &look);
+    /* the mark and the text are the reply's color; bold keeps it, a code span keeps its accent */
+    EXPECT_CONTAINS(got, "\033[0;34m\xe2\x9d\xaf \033[0m\033[0;34ma ");
+    EXPECT_CONTAINS(got, "\033[0;1;34mb\033[0;34m");
+    EXPECT_CONTAINS(got, "\033[0;36mc\033[0;34m");
+    EXPECT(ends_with(got, "\033[0m\n"));                                      /* no color leaks past the reply */
     free(got);
 }
 
