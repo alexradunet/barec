@@ -12,19 +12,19 @@ your shell. barec is meant to be small, readable and composable: a Unix tool, no
 > boundary around it when a mistake would cost you ([a separate user, a container or a VM](docs/isolation.md)), and
 > read the [security model](docs/security.md).
 
-## Lineage
+## Inspiration and credits
 
-barec is not a fork of Freehand. It is its own project, built on two ideas:
+barec is inspired by two projects:
 
-- From [Freehand](https://github.com/microsoft/FreeHand) and its paper,
-  [The Bitter Lesson Comes to Agent Harnesses](https://arxiv.org/abs/2612.02442): the agent loop. Give the model a
+- [Freehand](https://github.com/microsoft/FreeHand) and its paper,
+  [The Bitter Lesson Comes to Agent Harnesses](https://arxiv.org/abs/2612.02442), for the agent loop. Give the model a
   shell, its own memory and a meter, and let it decide everything else.
-- From [hax](https://github.com/OleksandrChekhovskyi/hax): the way the program grows. Extend it with files,
+- [hax](https://github.com/OleksandrChekhovskyi/hax), for the way the program grows. Extend it with files,
   subprocesses and scripts, never with a framework inside the binary.
 
 barec started from a C rewrite of Freehand and has gone its own way since then. It keeps Freehand's system prompt and
 tool description word for word, because that is the design the paper measured. Freehand's MIT notice is in
-[LICENSE](LICENSE). barec is not affiliated with or endorsed by Microsoft.
+[LICENSE](LICENSE).
 
 ## The idea
 
