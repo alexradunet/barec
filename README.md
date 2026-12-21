@@ -1,5 +1,7 @@
 # barec
 
+**B**ash **A**gent, **R**educed to **E**ssentials, in **C**.
+
 **An agent for any OpenAI-compatible model: one small C program that gives the model a shell and gets out of the way.**
 
 barec runs one loop against an OpenAI-compatible Chat Completions server, local or hosted. The model
