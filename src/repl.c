@@ -58,7 +58,7 @@ static sb g_pending;
 static size_t g_pending_at;
 static rl_getc_func_t *g_default_getc;
 static char g_osc_candidate[128];
-static size_t g_osc_len;
+static size_t g_osc_len, g_osc_hold_len;
 static bool g_filter_osc;
 #define OSC_PREFIX_LEN (sizeof "\x1b]11;rgb:" - 1)
 
@@ -131,11 +131,21 @@ static void replay_candidate(const char *candidate, size_t len) {
     if (len < OSC_PREFIX_LEN) sb_add(&g_pending, candidate, len);
 }
 
+static void filter_replay_invalid(void) {
+    size_t from = g_osc_hold_len;
+    if (from < OSC_PREFIX_LEN && g_osc_len > OSC_PREFIX_LEN) from = OSC_PREFIX_LEN;
+    if (from > g_osc_len) from = g_osc_len;
+    for (size_t i = g_osc_len; i > from; i--)
+        if (g_osc_candidate[i - 1] == '\x1b') {
+            from = i - 1;                      /* a new Escape may start an ordinary key sequence */
+            break;
+        }
+    if (from < g_osc_len) sb_add(&g_pending, g_osc_candidate + from, g_osc_len - from);
+    g_osc_len = g_osc_hold_len = 0;
+}
+
 static void filter_byte(char c) {
-    if (g_osc_len == sizeof g_osc_candidate) {
-        replay_candidate(g_osc_candidate, g_osc_len);
-        g_osc_len = 0;
-    }
+    if (g_osc_len == sizeof g_osc_candidate) filter_replay_invalid();
     if (!g_osc_len && c != '\x1b') {
         sb_addc(&g_pending, c);
         return;
@@ -144,11 +154,10 @@ static void filter_byte(char c) {
     int theme = osc11_theme(g_osc_candidate, g_osc_len, NULL);
     if (theme == OSC11_INCOMPLETE) return;
     if (theme == OSC11_DARK || theme == OSC11_LIGHT) {
-        g_osc_len = 0;                         /* complete late reply: consume it */
+        g_osc_len = g_osc_hold_len = 0;        /* complete late reply: consume it */
         return;
     }
-    replay_candidate(g_osc_candidate, g_osc_len);
-    g_osc_len = 0;
+    filter_replay_invalid();
 }
 
 static int pending_getc(FILE *stream) {
@@ -165,8 +174,8 @@ static int pending_getc(FILE *stream) {
         }
         if (!ready) {                          /* an unpaired Escape remains an Escape key */
             if (g_osc_len == 1) {
-                sb_addc(&g_pending, g_osc_candidate[0]);
-                g_osc_len = 0;
+                if (!g_osc_hold_len) sb_addc(&g_pending, g_osc_candidate[0]);
+                g_osc_len = g_osc_hold_len = 0;
             }
             continue;
         }
@@ -182,7 +191,7 @@ static int pending_getc(FILE *stream) {
 
 static void pending_start(void) {
     sb_init(&g_pending);
-    g_pending_at = g_osc_len = 0;
+    g_pending_at = g_osc_len = g_osc_hold_len = 0;
     g_filter_osc = false;
     g_default_getc = rl_getc_function;
     rl_getc_function = pending_getc;
@@ -191,7 +200,7 @@ static void pending_start(void) {
 static void pending_stop(void) {
     rl_getc_function = g_default_getc;
     g_default_getc = NULL;
-    g_pending_at = g_osc_len = 0;
+    g_pending_at = g_osc_len = g_osc_hold_len = 0;
     g_filter_osc = false;
     sb_free(&g_pending);
 }
@@ -211,10 +220,11 @@ static void hold_query_fragment(const char *candidate, size_t len) {
     if (!len) return;
     if (len > sizeof g_osc_candidate) {
         replay_candidate(candidate, len);
+        g_osc_hold_len = 0;
         return;
     }
     memcpy(g_osc_candidate, candidate, len);
-    g_osc_len = len;
+    g_osc_len = g_osc_hold_len = len;
 }
 
 static void read_terminal_theme(Renderer *r) {
@@ -276,7 +286,7 @@ static int query_terminal_theme(Repl *r) {
     static const char query[] = "\x1b]11;?\x1b\\";
     if (fflush(r->r.out) == 0 && terminal_write(out_fd, query, sizeof query - 1) == 0) {
         g_filter_osc = true;                    /* also consume replies which arrive after the deadline */
-        g_osc_len = 0;
+        g_osc_len = g_osc_hold_len = 0;
         read_terminal_theme(&r->r);
     }
     return tcsetattr(0, TCSANOW, &saved) == 0 ? 0 : -1;
@@ -679,8 +689,8 @@ static int ask_trust(const char *cwd) {
     return answer;
 }
 
-int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool cont, const char *resume, bool fork,
-                    const DisplayConfig *display) {
+static int run_interactive_inner(const char *cwd, const char *first, cJSON *overrides, bool cont, const char *resume,
+                                 bool fork, const DisplayConfig *display) {
     if (!isatty(0)) {
         fputs("The interactive session needs a terminal; use `barec -p \"<task>\"` for scripts.\n", stderr);
         return EXIT_USAGE;
@@ -727,9 +737,7 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
     render_init(&r.r, stdout, display);
     r.r.live = r.r.animate = true;
     r.r.interactive = true;
-    pending_start();
     if (query_terminal_theme(&r) != 0) {
-        pending_stop();
         free(r.cwd);
         free(d);
         fputs("barec: could not restore the terminal after the background query\n", stderr);
@@ -738,7 +746,6 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
     r.prompt = render_user_mark(&r.r, true);
     int rc = open_session(&r, d, resumed ? overrides : NULL);
     if (rc != 0) {
-        pending_stop();
         free(r.prompt);
         free(r.cwd);
         return rc;
@@ -766,10 +773,17 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
 #else
     clear_history();
 #endif
-    pending_stop();
     render_stop(&r.r);
     close_session(&r);
     free(r.prompt);
     free(r.cwd);
     return 0;
+}
+
+int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool cont, const char *resume, bool fork,
+                    const DisplayConfig *display) {
+    pending_start();
+    int rc = run_interactive_inner(cwd, first, overrides, cont, resume, fork, display);
+    pending_stop();
+    return rc;
 }

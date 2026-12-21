@@ -796,6 +796,62 @@ TEST(late_osc11_reply_is_filtered_before_readline) {
     fake_stop(srv);
 }
 
+TEST(fragmented_late_osc11_reply_is_filtered) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "\x1b]11;rgb:ffff/");
+    sleep_s(0.25);                                  /* the probe deadline passes with a partial reply */
+    t_expect(t, "> ", 2);
+    t_send(t, "ffff/ffff\a");
+    t_send(t, "hello\n");
+    t_expect(t, "Ok.", 2);
+    EXPECT(ends_with(t_content(fake_request(srv, 0), 1), "hello"));
+    EXPECT_LACKS(t_screen(t), "rgb:");
+    leave(t);
+    fake_stop(srv);
+}
+
+TEST(held_osc_fragment_preserves_ordinary_input) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "\x1b]11;rgb:");
+    sleep_s(0.25);
+    t_expect(t, "> ", 2);
+    t_send(t, "hello\n");
+    t_expect(t, "Ok.", 2);
+    EXPECT(ends_with(t_content(fake_request(srv, 0), 1), "hello"));
+    EXPECT_LACKS(t_screen(t), "11;rgb:");
+    leave(t);
+    fake_stop(srv);
+}
+
+TEST(held_osc_fragment_preserves_escape_keys) {
+    fake_chat *srv = FAKE("{'content': 'Ok.'}");
+    trust_with(t_tmp(), srv);
+    t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
+    t_term *t = TERM_START0(&color);
+    char *before = t_expect_raw(t, "\x1b]11;?\x1b\\", 2);
+    free(before);
+    t_send(t, "\x1b]11;rgb:");
+    sleep_s(0.25);
+    t_expect(t, "> ", 2);
+    t_send(t, "\x1b[A");
+    t_send(t, "hello\n");
+    t_expect(t, "Ok.", 2);
+    EXPECT(ends_with(t_content(fake_request(srv, 0), 1), "hello"));
+    EXPECT_LACKS(t_screen(t), "[Ahello");
+    leave(t);
+    fake_stop(srv);
+}
+
 TEST(osc11_malformed_reply_uses_the_fallback_without_echo) {
     fake_chat *srv = FAKE("{'content': 'Ok.'}");
     trust_with(t_tmp(), srv);
