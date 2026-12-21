@@ -123,13 +123,13 @@
             memoryDir = lib.mkOption {
               type = lib.types.nullOr lib.types.path;
               default = null;
-              example = lib.literalExpression ''"/myno/memory"'';
+              example = lib.literalExpression ''"/mynos/memory"'';
               description = "Absolute runtime path for Barec memory. Null keeps config_dir()/memory.";
             };
             agentsFile = lib.mkOption {
               type = lib.types.nullOr lib.types.path;
               default = null;
-              example = lib.literalExpression ''"/myno/agents/AGENTS.md"'';
+              example = lib.literalExpression ''"/mynos/agents/AGENTS.md"'';
               description = "Absolute runtime path for global instructions. Null keeps config_dir()/AGENTS.md.";
             };
             display = lib.mkOption {
