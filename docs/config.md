@@ -10,9 +10,13 @@ readable by your account only (mode 0700). Nothing is read from `~/.freehand`.
 | config `SOUL.md` | the model's persona: voice and stance, given to it at the start of every session |
 | config `AGENTS.md` | your own instructions, given to the model at the start of every session (moved by `BAREC_AGENTS_FILE`) |
 | config `memory/` | the model's memory; index `MEMORY.md` in every first message (moved by `BAREC_MEMORY_DIR`) |
-| config `skills/` | your skills (see [Skills](usage.md#skills)) |
+| config `skills/` | your skills; moved by `BAREC_SKILLS_DIR` ([Skills](usage.md#skills)) |
 | state `sessions/` | one directory per session |
 | state `builtin-skills/` | the skills built into the binary, rewritten when they differ from its copy |
+
+`BAREC_SKILLS_DIR`, when set to a nonempty absolute path, moves the global skills folder alone to exactly that path; a
+relative or empty value counts as unset. It wins over `BAREC_HOME` for global skills only: `config.json`, `SOUL.md`,
+`AGENTS.md`, memory and sessions stay where they are. Project skills are unchanged and still require a trusted folder.
 
 If `BAREC_HOME` is set, all of the above lives directly in that one folder instead (`$BAREC_HOME/config.json`,
 `$BAREC_HOME/sessions/`, ...) and the XDG variables are ignored. The tests, containers and benchmark runs use it.
@@ -196,6 +200,7 @@ keys above it takes the following; they are not read from your config.json, so c
 | `BAREC_MEMORY_DIR` | the memory folder, when an absolute path (relative or empty: unset); default config `memory/` |
 | `BAREC_DISPLAY_DEFAULTS` | absolute path to a JSON display object, layered below user `display`; set by the NixOS module |
 | `BAREC_AGENTS_FILE` | the global instructions file, when an absolute path (relative or empty: unset); default config `AGENTS.md` |
+| `BAREC_SKILLS_DIR` | global skills folder; absolute path only, else config `skills/` |
 | the variable named by `api_key_env` | the server's API key |
 | `VISUAL`, `EDITOR` | the editor `/edit` opens (`vi` without either) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | read by libcurl |

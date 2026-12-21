@@ -47,6 +47,16 @@ char *agents_file(void) {
     return out;
 }
 
+/* The person's global skills: $BAREC_SKILLS_DIR exactly when set to a nonempty absolute path, else
+   config_dir()/skills. A relative or empty value counts as unset. */
+char *skills_dir(void) {
+    const char *named = getenv("BAREC_SKILLS_DIR");
+    if (named && *named == '/') return xstrdup(named);
+    char *home = config_dir(), *out = path_join(home, "skills");
+    free(home);
+    return out;
+}
+
 /* What the program writes: sessions. Sessions under it are written with the default umask: the directory keeps other
    accounts out. */
 char *state_dir(void) {

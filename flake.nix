@@ -98,6 +98,8 @@
               "--set BAREC_MEMORY_DIR ${lib.escapeShellArg cfg.memoryDir}"
             ++ lib.optional (cfg.agentsFile != null)
               "--set BAREC_AGENTS_FILE ${lib.escapeShellArg cfg.agentsFile}"
+            ++ lib.optional (cfg.skillsDir != null)
+              "--set BAREC_SKILLS_DIR ${lib.escapeShellArg cfg.skillsDir}"
             ++ lib.optional (displayDefaults != null)
               "--set BAREC_DISPLAY_DEFAULTS ${lib.escapeShellArg "${displayDefaults}"}";
           installedPackage =
@@ -131,6 +133,12 @@
               default = null;
               example = lib.literalExpression ''"/mynos/agents/AGENTS.md"'';
               description = "Absolute runtime path for global instructions. Null keeps config_dir()/AGENTS.md.";
+            };
+            skillsDir = lib.mkOption {
+              type = lib.types.nullOr lib.types.path;
+              default = null;
+              example = lib.literalExpression ''"/mynos/skills"'';
+              description = "Absolute runtime path for global skills. Null keeps config_dir()/skills.";
             };
             display = lib.mkOption {
               type = lib.types.nullOr (lib.types.submodule {

@@ -663,9 +663,7 @@ static cJSON *front_matter(const char *text) {
 
 /* Where skills are looked for: the person's own, then (in a folder they trust) the repository's and cwd's. */
 void skill_dirs(const char *cwd, bool project, strlist *out) {
-    char *home = config_dir();
-    sl_take(out, path_join(home, "skills"));
-    free(home);
+    sl_take(out, skills_dir());
     if (!project) return;
     char *here, *root = project_root(cwd, &here);
     const char *bases[2] = {root, here};

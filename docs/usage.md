@@ -166,7 +166,8 @@ description: Cut a release: bump the version, tag, build, publish.
 1. ...
 ```
 
-barec looks in `~/.config/barec/skills/`, and in a folder you trust also in `.agents/skills/` and
+barec looks in `~/.config/barec/skills/` (or `BAREC_SKILLS_DIR` when set to an absolute path),
+and in a folder you trust also in `.agents/skills/` and
 `.barec/skills/` of the repository root and of the current directory; a skill of the project replaces one of
 yours with the same name. The model is told each skill's name, description and path, and reads the file itself when
 a task matches; nothing more of a skill is in the context until then. `disable-model-invocation: true` leaves a
@@ -290,7 +291,7 @@ See the [security model](security.md).
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move the two folders; `BAREC_HOME` puts all of it in one folder;
 `BAREC_MEMORY_DIR` (an absolute path) moves the memory folder alone; `BAREC_AGENTS_FILE` moves the global instructions
-file alone. See
+file alone; `BAREC_SKILLS_DIR` moves the global skills folder alone. See
 [config.md](config.md). `barec sessions rm` deletes a session for good.
 
 ## Left out

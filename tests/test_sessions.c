@@ -257,6 +257,119 @@ TEST(barec_agents_file_relative_or_empty_keeps_the_default) {
     free(shared);
 }
 
+/* ---- global skills ------------------------------------------------------------------------------------------- */
+TEST(skills_dir_defaults_to_the_config_folder) {
+    unsetenv("BAREC_SKILLS_DIR");
+    char *want = path_join(t_home(), "skills"), *d = skills_dir();
+    EXPECT_STR_EQ(d, want);
+    free(d);
+    free(want);
+    char *other = t_path("other-home");
+    setenv("BAREC_HOME", other, 1);
+    want = path_join(other, "skills");
+    d = skills_dir();
+    EXPECT_STR_EQ(d, want);
+    free(d);
+    free(want);
+    free(other);
+}
+
+TEST(skills_dir_takes_only_a_nonempty_absolute_override) {
+    char *home = t_path("other-home"), *abs = t_path("elsewhere/skills"), *def = path_join(home, "skills");
+    setenv("BAREC_HOME", home, 1);
+    setenv("BAREC_SKILLS_DIR", abs, 1);
+    char *d = skills_dir();
+    EXPECT_STR_EQ(d, abs);
+    free(d);
+    const char *values[] = {"relative/skills", ""};
+    for (size_t i = 0; i < 2; i++) {
+        setenv("BAREC_SKILLS_DIR", values[i], 1);
+        d = skills_dir();
+        EXPECT_STR_EQ(d, def);
+        free(d);
+    }
+    free(def);
+    free(abs);
+    free(home);
+}
+
+TEST(barec_skills_dir_loads_global_skills_from_there_and_nothing_else_moves) {
+    char *shared = t_path("elsewhere/skills");
+    skill(shared, "journal", "description: \"Write in the journal\"");
+    char *mine = path_join(t_home(), "skills");
+    skill(mine, "wrong", "description: \"Wrong default skill\"");
+    write_at(t_home(), "SOUL.md", "Blunt, brief.\n");
+    write_at(t_home(), "AGENTS.md", "Always answer briefly.\n");
+    write_at(t_home(), "memory/MEMORY.md", "- [Tabs](tabs.md): memory stays independent\n");
+    write_at(t_home(), "config.json", "{\"model\": \"from-config\"}");
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    char *s = fmt("BAREC_SKILLS_DIR=%s", shared);
+    t_opts opts = {.env = (const char *const[]){s, NULL}};
+    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+    const char *first = first_message(srv, 0);
+    char *note = fmt("- journal: Write in the journal (%s/journal/SKILL.md)", shared);
+    EXPECT_CONTAINS(first, note);
+    EXPECT_LACKS(first, "Wrong default skill");
+    char *soul = fmt("<persona path=\"%s/SOUL.md\">", t_home());
+    char *agents = fmt("<user_instructions path=\"%s/AGENTS.md\">", t_home());
+    char *memory = fmt("<memory path=\"%s/memory/MEMORY.md\">", t_home());
+    EXPECT_CONTAINS(first, soul);
+    EXPECT_CONTAINS(first, agents);
+    EXPECT_CONTAINS(first, memory);
+    EXPECT_STR_EQ(jstr(fake_request(srv, 0), "model"), "from-config");
+    char *d = t_last_session();
+    REQUIRE(d);
+    free(d);
+    free(note);
+    free(soul);
+    free(agents);
+    free(memory);
+    free(mine);
+    free(s);
+    fake_stop(srv);
+}
+
+TEST(barec_skills_dir_relative_or_empty_keeps_the_default) {
+    char *mine = path_join(t_home(), "skills");
+    skill(mine, "notes", "description: \"Keep notes\"");
+    const char *values[] = {"relative/skills", ""};
+    for (size_t i = 0; i < 2; i++) {
+        fake_chat *srv = FAKE("{'content': 'ok'}");
+        char *s = fmt("BAREC_SKILLS_DIR=%s", values[i]);
+        t_opts opts = {.env = (const char *const[]){s, NULL}};
+        EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+        char *note = fmt("- notes: Keep notes (%s/notes/SKILL.md)", mine);
+        EXPECT_CONTAINS(first_message(srv, 0), note);
+        free(note);
+        free(s);
+        fake_stop(srv);
+    }
+    free(mine);
+}
+
+TEST(barec_skills_dir_preserves_project_skill_precedence) {
+    char *repo = project(), *shared = t_path("elsewhere/skills");
+    skill(shared, "deploy", "description: \"Wrong global deploy\"");
+    skill(shared, "journal", "description: \"Write in the journal\"");
+    t_trust(repo, NULL);
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    char *s = fmt("BAREC_SKILLS_DIR=%s", shared);
+    t_opts opts = {.cwd = repo, .env = (const char *const[]){s, NULL}};
+    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+    const char *first = first_message(srv, 0);
+    char *project_skill = fmt("- deploy: Ship the thing to production (%s/.agents/skills/deploy/SKILL.md)", repo);
+    char *global_skill = fmt("- journal: Write in the journal (%s/journal/SKILL.md)", shared);
+    EXPECT_CONTAINS(first, project_skill);
+    EXPECT_CONTAINS(first, global_skill);
+    EXPECT_LACKS(first, "Wrong global deploy");
+    free(project_skill);
+    free(global_skill);
+    free(s);
+    free(shared);
+    free(repo);
+    fake_stop(srv);
+}
+
 /* ---- the first message ----------------------------------------------------------------------------------------- */
 TEST(context_block_is_recorded_in_a_trusted_project) {
     char *repo = project(), *cwd = path_join(repo, "pkg/deep");

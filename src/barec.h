@@ -192,6 +192,8 @@ char *sessions_dir(void);
 char *memory_dir(void);
 /* The person's global instructions: $BAREC_AGENTS_FILE when set to an absolute path, else config_dir()/AGENTS.md. */
 char *agents_file(void);
+/* Global skills: $BAREC_SKILLS_DIR when set to an absolute path, else config_dir()/skills. */
+char *skills_dir(void);
 /* The person's config.json: {} when absent; NULL with *error set when it cannot be used. */
 cJSON *read_settings(char **error);
 cJSON *load_settings(void);
