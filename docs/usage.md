@@ -78,18 +78,18 @@ Above the prompt you see the model's reply as it streams (its reasoning dimmed, 
 reasoning, the reply and each command. `/stats` adds a dim line after each turn with the model, the context used (of
 the window, when known) and the session's tokens; `/status` shows them at any time.
 
-On a terminal with color (not `NO_COLOR`, not `TERM=dumb`), what you sent starts with a colored `▌`. Every line of a
-reply starts with `❯` and is drawn in the reply's own color, and a command's `$ command` line and the rail
-(`┌ │ └`) its output hangs on are drawn in a different color again, so a reply and a command's run never look alike.
-Reasoning lines start with a dim `┊` and are dim italic. Interactive color output also has a two-space left gutter,
-including on metadata and every line of multiline output; raw replies (`/markdown off`) get the same `❯` mark as
-formatted ones. Plain output, `NO_COLOR` and headless runs keep their original layout. A command's output is cut to
-the terminal's width. Output that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a `diff --git` line, as `git diff` prints)
-shows added lines green and removed ones red. While the model works, a dim spinner with `working…`, `thinking…` (when
-reasoning is hidden) or `running…` (while a command runs) holds the last line until something is shown; after 10
-seconds it counts them. Escape sequences in a
-command's output are never passed to the terminal. 256 colors are used when `TERM` says `256color` or `COLORTERM`
-is set, with a light palette when `COLORFGBG` names a light background.
+On a terminal with color (not `NO_COLOR`, not `TERM=dumb`), the interactive display puts your messages on a `▌` rail,
+thinking on a dim `┊` rail with two extra spaces of inset, replies on a quiet `│` rail, tool commands on a `│ $`
+rail, and tool output on `┌ │ └`. Replies and commands keep different colors, so their blocks remain distinct.
+Interactive color output also has a two-space left gutter, including on metadata and every line of multiline output;
+raw replies (`/markdown off`) get the same `│` rail as formatted ones. Plain output, `NO_COLOR` and headless runs keep
+their original layout. A command's output is cut to the terminal's width.
+Output that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a
+`diff --git` line, as `git diff` prints) shows added lines green and removed ones red. While the model works, a dim
+spinner with `working…`, `thinking…` (when reasoning is hidden) or `running…` (while a command runs) holds the last
+line until something is shown; after 10 seconds it counts them. Escape sequences in a command's output are never
+passed to the terminal. 256 colors are used when `TERM` says `256color` or `COLORTERM` is set, with a light palette
+when `COLORFGBG` names a light background.
 
 | Key | What it does |
 |---|---|

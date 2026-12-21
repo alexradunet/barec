@@ -33,7 +33,9 @@ static const Palette PALETTES[] = {
 #define RAIL_LAST "\xe2\x94\x94 "   /* └ */
 #define RAIL_ONE "\xe2\x80\xba "    /* › */
 #define THINK_MARK "\xe2\x94\x8a "  /* ┊ */
-#define REPLY_MARK "\xe2\x9d\xaf "  /* ❯ */
+#define THINK_INSET "  "             /* extra reasoning inset in the interactive display */
+#define REPLY_MARK "\xe2\x9d\xaf "  /* ❯, outside the interactive display */
+#define REPLY_RAIL "\xe2\x94\x82 "  /* │, the quiet interactive reply rail */
 #define USER_MARK "\xe2\x96\x8c"    /* ▌ */
 
 static int pick_theme(void) {
@@ -315,8 +317,9 @@ static void md_draw(Renderer *r, size_t n) {
     r->md.len -= n;
     r->md_scan = r->md_scan > n ? r->md_scan - n : 0;
     int cols = columns(r);
+    const char *mark = r->color ? (r->gutter > 0 ? REPLY_RAIL : REPLY_MARK) : NULL;
     MdLook look = {.color = r->color, .accent = pal(r)->chrome, .rail = pal(r)->rail,
-                   .base = r->color ? pal(r)->reply : NULL, .mark = r->color ? REPLY_MARK : NULL, .width = cols,
+                   .base = r->color ? pal(r)->reply : NULL, .mark = mark, .width = cols,
                    .gutter = r->color ? r->gutter : 0};
     int reserved = (look.mark ? 2 : 0) + look.gutter;
     if (cols > reserved) look.width = cols - reserved;   /* the mark and gutter take the first columns */
@@ -384,23 +387,25 @@ static void md_feed(Renderer *r, const char *delta) {
     if (cut) md_draw(r, cut);
 }
 
-/* Raw replies and reasoning share the same line walk. Only the interactive display adds the outer gutter and a
-   reply mark; the older plain and headless paths keep their bytes. */
+/* Raw replies and reasoning share the same line walk. The interactive display adds gutters and role rails, with
+   empty blank lines; the older plain and headless paths keep their bytes. */
 static void stream_raw(Renderer *r, const char *delta, bool thinking) {
     for (const char *p = delta; *p;) {
-        if (!r->midline) {
-            outer_gutter(r);
-            if (thinking && r->color)
-                fprintf(r->out, "\033[%sm" THINK_MARK "\033[0;2;3m", pal(r)->rail);
-            else if (!thinking && r->color && r->gutter > 0)
-                fprintf(r->out, "\033[0;%sm" REPLY_MARK "\033[0m", pal(r)->reply);
-        }
+        bool continuing = r->midline;
         size_t len = strcspn(p, "\n");
+        if (!continuing && (len || r->gutter == 0)) {
+            outer_gutter(r);
+            if (thinking && r->color) {
+                fprintf(r->out, "\033[%sm" THINK_MARK "\033[0;2;3m", pal(r)->rail);
+                if (r->gutter > 0) fputs(THINK_INSET, r->out);
+            } else if (!thinking && r->color && r->gutter > 0)
+                fprintf(r->out, "\033[0;%sm" REPLY_RAIL "\033[0m", pal(r)->reply);
+        }
         fwrite(p, 1, len, r->out);
         p += len;
         r->midline = *p != '\n';
         if (*p == '\n') {
-            if (thinking && r->color) fputs("\033[0m\n", r->out);
+            if (thinking && r->color && (continuing || len || r->gutter == 0)) fputs("\033[0m\n", r->out);
             else fputc('\n', r->out);
             p++;
             r->midline = false;
@@ -525,6 +530,7 @@ void render_event(void *ctx, const char *kind, const cJSON *data) {
         char *cut = utf8_clip(text, 200);
         if (r->color) {
             outer_gutter(r);
+            if (r->gutter > 0) fprintf(r->out, "\033[2;%sm%s\033[0m", pal(r)->tool, RAIL_MID);
             fprintf(r->out, "\033[1;%sm$\033[0m %s%s\n", pal(r)->tool, cut, more ? " \xe2\x80\xa6" : "");
         } else fprintf(r->out, "$ %s%s\n", cut, more ? " \xe2\x80\xa6" : "");
         render_shown(r);

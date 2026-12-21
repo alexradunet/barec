@@ -682,14 +682,17 @@ TEST(thinking_and_command_output_can_be_hidden) {
 }
 
 TEST(a_color_terminal_marks_the_person_and_the_output) {
-    fake_chat *srv = FAKE("{'content': 'Ok.', 'tool_calls': [['bash', {'command': 'echo from-bash'}]]}",
-                          "{'content': 'Done.'}");
+    fake_chat *srv = FAKE("{'reasoning': 'Thinking clearly.', 'content': 'Ok.', 'tool_calls': "
+                          "[['bash', {'command': 'echo from-bash'}]]}", "{'content': 'Done.'}");
     trust_with(t_tmp(), srv);
     t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
     t_term *t = TERM_START(&color, "hello there");
     char *shown = t_expect(t, "Done.", 0);
     EXPECT_CONTAINS(shown, "  \xe2\x96\x8c hello there");
-    EXPECT_CONTAINS(shown, "  \xe2\x9d\xaf");
+    EXPECT_CONTAINS(shown, "  \xe2\x94\x8a   Thinking clearly.");
+    EXPECT_CONTAINS(shown, "  \xe2\x94\x82 Ok.");
+    EXPECT_LACKS(shown, "\xe2\x9d\xaf");
+    EXPECT_CONTAINS(shown, "  \xe2\x94\x82 $ echo from-bash");
     EXPECT_CONTAINS(shown, "  \xe2\x94\x8c from-bash");
     EXPECT_CONTAINS(shown, "  \xe2\x94\x94 [exit 0");
     t_expect(t, "  \xe2\x96\x8c ", 0);
