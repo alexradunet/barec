@@ -20,7 +20,7 @@ typedef struct {
     char *dir, *cwd;
     Agent *a;
     Renderer r;
-    char *prompt;                   /* the person's mark, for readline */
+    char *prompt;                   /* the person's mark and outer gutter, for readline */
     bool show_stats;                /* the model, context and tokens under each turn */
     bool quit;
     const cJSON *overrides;         /* the flags, for the sessions /new, /resume and /fork open */
@@ -28,24 +28,36 @@ typedef struct {
 
 static void say(Repl *r, const char *format, ...) __attribute__((format(printf, 2, 3)));
 static void say(Repl *r, const char *format, ...) {
+    render_close_line(&r->r);
     va_list ap;
     va_start(ap, format);
-    render_close_line(&r->r);
-    vfprintf(r->r.out, format, ap);
+    char *text = vfmt(format, ap);
+    va_end(ap);
+    render_write(&r->r, text);
     fputc('\n', r->r.out);
+    r->r.midline = false;
     render_shown(&r->r);
     fflush(r->r.out);
-    va_end(ap);
+    free(text);
 }
 
 static void dim(Repl *r, const char *format, ...) __attribute__((format(printf, 2, 3)));
 static void dim(Repl *r, const char *format, ...) {
     va_list ap;
     va_start(ap, format);
-    char text[4096];
-    vsnprintf(text, sizeof text, format, ap);
+    char *text = vfmt(format, ap);
     va_end(ap);
     render_dim(&r->r, text);
+    free(text);
+}
+
+static char *prompt_mark(Repl *r) {
+    char *mark = render_user_mark(&r->r, true);
+    if (!r->r.color || r->r.gutter <= 0) return mark;
+    /* These spaces are visible to readline; the ANSI markers around the color remain zero-width. */
+    char *padded = fmt("%*s%s", r->r.gutter, "", mark);
+    free(mark);
+    return padded;
 }
 
 /* ---- the prompt ------------------------------------------------------------------------------------------------ */
@@ -538,7 +550,8 @@ int run_interactive(const char *cwd, const char *first, cJSON *overrides, bool c
     r.overrides = overrides;
     render_init(&r.r, stdout);
     r.r.live = r.r.animate = true;
-    r.prompt = render_user_mark(&r.r, true);
+    r.r.gutter = 2;
+    r.prompt = prompt_mark(&r);
     int rc = open_session(&r, d, resumed ? overrides : NULL);
     if (rc != 0) {
         free(r.prompt);

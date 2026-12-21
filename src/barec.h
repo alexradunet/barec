@@ -28,6 +28,7 @@ void sb_addc(sb *b, char c);
 void sb_addf(sb *b, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 char *sb_take(sb *b);
 char *fmt(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+char *vfmt(const char *fmt, va_list ap) __attribute__((format(printf, 1, 0)));
 char *xstrdup(const char *s);
 char *xstrndup(const char *s, size_t n);
 void *xmalloc(size_t n);
@@ -381,6 +382,7 @@ typedef struct {
     const char *accent, *rail;      /* SGR parameters: headings, code spans and markers; rails and rules */
     const char *base, *mark;        /* the reply's own text color, and the mark each of its lines starts with */
     int width;                      /* of the terminal, 0 when unknown */
+    int gutter;                     /* spaces before each line in the interactive color display */
 } MdLook;
 char *markdown_render(const char *text, size_t n, const MdLook *look);  /* terminal text, ending in a newline */
 
@@ -392,6 +394,7 @@ enum { BLOCK_NONE, BLOCK_USER, BLOCK_THINK, BLOCK_TEXT, BLOCK_TOOL, BLOCK_TOOL_D
 typedef struct {
     FILE *out;
     bool color, midline, thinking;
+    int gutter;                     /* interactive color only: spaces before each line; 0 elsewhere */
     bool said;                      /* reply text was shown since this was last cleared */
     int theme;                      /* the palette when color is on: 16 colors, 256 on dark, 256 on light */
     int tools;                      /* TOOLS_*; only what the person sees: the model's copy is whole */
@@ -415,6 +418,7 @@ typedef struct {
 void render_init(Renderer *r, FILE *out);
 void render_event(void *ctx, const char *kind, const cJSON *data);     /* an observer_fn */
 void render_close_line(Renderer *r);
+void render_write(Renderer *r, const char *text);  /* text, with the interactive gutter at each line start */
 void render_dim(Renderer *r, const char *text);
 void render_busy(Renderer *r, const char *label);
 void render_stop(Renderer *r);

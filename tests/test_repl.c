@@ -688,10 +688,11 @@ TEST(a_color_terminal_marks_the_person_and_the_output) {
     t_opts color = {.env = (const char *const[]){"TERM=xterm-256color", NULL}};
     t_term *t = TERM_START(&color, "hello there");
     char *shown = t_expect(t, "Done.", 0);
-    EXPECT_CONTAINS(shown, "\xe2\x96\x8c hello there");
-    EXPECT_CONTAINS(shown, "\xe2\x94\x8c from-bash");
-    EXPECT_CONTAINS(shown, "\xe2\x94\x94 [exit 0");
-    t_expect(t, "\xe2\x96\x8c ", 0);
+    EXPECT_CONTAINS(shown, "  \xe2\x96\x8c hello there");
+    EXPECT_CONTAINS(shown, "  \xe2\x9d\xaf");
+    EXPECT_CONTAINS(shown, "  \xe2\x94\x8c from-bash");
+    EXPECT_CONTAINS(shown, "  \xe2\x94\x94 [exit 0");
+    t_expect(t, "  \xe2\x96\x8c ", 0);
     t_send(t, "\x04");
     EXPECT_INT_EQ(t_term_wait(t, 0), 0);
     EXPECT_LACKS(t_screen(t), "> ");

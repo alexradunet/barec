@@ -151,6 +151,68 @@ TEST(the_reply_has_its_own_mark_and_color) {
     EXPECT_CONTAINS(screen_text(&plain), "Hi");
 }
 
+TEST(interactive_gutter_pads_written_lines_only) {
+    Screen s;
+    screen_open(&s, true);
+    s.r.gutter = 2;
+    render_write(&s.r, "one\n\ntwo");
+    render_close_line(&s.r);
+    EXPECT_STR_EQ(screen_text(&s), "  one\n\n  two\n");
+
+    Screen plain;                           /* NO_COLOR and pipes keep their original bytes */
+    screen_open(&plain, false);
+    plain.r.gutter = 2;
+    render_write(&plain.r, "one\ntwo");
+    render_close_line(&plain.r);
+    EXPECT_STR_EQ(screen_text(&plain), "one\ntwo\n");
+}
+
+TEST(interactive_gutter_marks_raw_replies_and_thinking) {
+    Screen reply;
+    screen_open(&reply, true);
+    reply.r.gutter = 2;
+    feed(&reply, "text", "{'delta': 'one\\ntw'}");
+    feed(&reply, "text", "{'delta': 'o'}");
+    render_close_line(&reply.r);
+    EXPECT_STR_EQ(screen_text(&reply), "  \033[0;34m\xe2\x9d\xaf \033[0mone\n"
+                                      "  \033[0;34m\xe2\x9d\xaf \033[0mtwo\n");
+
+    Screen thinking;
+    screen_open(&thinking, true);
+    thinking.r.gutter = 2;
+    feed(&thinking, "reasoning", "{'delta': 'hmm\\n'}");
+    render_close_line(&thinking.r);
+    EXPECT_STR_EQ(screen_text(&thinking), "  \033[2;36m\xe2\x94\x8a \033[0;2;3mhmm\033[0m\n");
+}
+
+TEST(interactive_gutter_aligns_markdown_and_tool_rows) {
+    Screen reply;
+    screen_open(&reply, true);
+    reply.r.gutter = 2;
+    reply.r.markdown = true;
+    feed(&reply, "text", "{'delta': 'Hi\\n\\nthere'}");
+    render_close_line(&reply.r);
+    EXPECT_CONTAINS(screen_text(&reply), "  \033[0;34m\xe2\x9d\xaf \033[0m\033[0;34mHi");
+    EXPECT_CONTAINS(screen_text(&reply), "\n\n  \033[0;34m\xe2\x9d\xaf \033[0m\033[0;34mthere");
+
+    Screen quote;                           /* a blank quote line keeps its rail in the same gutter */
+    screen_open(&quote, true);
+    quote.r.gutter = 2;
+    quote.r.markdown = true;
+    feed(&quote, "text", "{'delta': '> one\\n>\\n> two'}");
+    render_close_line(&quote.r);
+    EXPECT_CONTAINS(screen_text(&quote), "  \033[0;2;36m\xe2\x94\x82\033[0m\n");
+
+    Screen tool;
+    screen_open(&tool, true);
+    tool.r.gutter = 2;
+    feed(&tool, "tool_start", "{'name': 'bash', 'args': {'command': 'ls'}, 'output': null}");
+    result(&tool, "$ ls\na\n[exit 0, 0.0s]");
+    EXPECT_STR_EQ(screen_text(&tool), "  \033[1;33m$\033[0m ls\n"
+                                     "  \033[2;33m\xe2\x94\x8c \033[0;2ma\033[0m\n"
+                                     "  \033[2;33m\xe2\x94\x94 \033[0;2m[exit 0, 0.0s]\033[0m\n");
+}
+
 TEST(the_working_row_is_erased_by_what_comes_next) {
     Screen s;
     screen_open(&s, true);

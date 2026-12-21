@@ -89,9 +89,15 @@ static void colored(Md *m, const char *color, const char *text) {
 }
 
 /* ---- lines ----------------------------------------------------------------------------------------------------- */
+static void md_gutter(Md *m) {
+    if (!m->look->color) return;
+    for (int i = 0; i < m->look->gutter; i++) sb_addc(&m->out, ' ');
+}
+
 /* What starts a line: the reply's mark, a rail for each quote, an item's marker on its first line and its indent
    after. */
 static void line_start(Md *m) {
+    md_gutter(m);
     if (m->look->mark) colored(m, m->look->base ? m->look->base : "0", m->look->mark);
     for (int i = 0; i < m->depth; i++) {
         Container *c = &m->c[i];
@@ -119,8 +125,13 @@ static void newline(Md *m) {
 
 /* A blank line carries only the quotes' rails, so a quote reads as one piece. */
 static void blank_line(Md *m) {
+    bool quoted = false;
     for (int i = 0; i < m->depth; i++)
-        if (m->c[i].kind == MD_BLOCK_QUOTE) colored(m, m->look->rail, "\xe2\x94\x82");
+        if (m->c[i].kind == MD_BLOCK_QUOTE) {
+            if (!quoted) md_gutter(m);
+            quoted = true;
+            colored(m, m->look->rail, "\xe2\x94\x82");
+        }
     sb_addc(&m->out, '\n');
 }
 

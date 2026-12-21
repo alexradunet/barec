@@ -96,7 +96,7 @@ void sb_addc(sb *b, char c) {
     sb_add(b, &c, 1);
 }
 
-__attribute__((format(printf, 1, 0))) static char *vfmt(const char *format, va_list ap) {
+__attribute__((format(printf, 1, 0))) char *vfmt(const char *format, va_list ap) {
     char small[256];
     va_list copy;
     va_copy(copy, ap);

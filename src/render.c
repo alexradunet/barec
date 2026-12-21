@@ -57,6 +57,27 @@ static const Palette *pal(const Renderer *r) {
     return &PALETTES[r->theme >= 0 && r->theme < 3 ? r->theme : 0];
 }
 
+/* The interactive display gets a small outer margin. Blank lines stay empty, and pipes, NO_COLOR and headless runs
+   keep their original bytes. */
+static void outer_gutter(Renderer *r) {
+    if (!r->color) return;
+    for (int i = 0; i < r->gutter; i++) fputc(' ', r->out);
+}
+
+void render_write(Renderer *r, const char *text) {
+    for (const char *p = text; *p;) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (len && !r->midline) outer_gutter(r);
+        if (len) fwrite(p, 1, len, r->out);
+        r->midline = len != 0;
+        if (!nl) break;
+        fputc('\n', r->out);
+        r->midline = false;
+        p = nl + 1;
+    }
+}
+
 /* ---- the working row ----------------------------------------------------------------------------------------
    It has no newline: the next output takes its place. While libcurl waits for a server's first byte it calls back
    about once a second, too seldom to animate from, so a thread of its own redraws the row. It draws only while the
@@ -80,7 +101,9 @@ static void draw_busy(Renderer *r) {
     char elapsed[32] = "";
     if (took >= 60) snprintf(elapsed, sizeof elapsed, " %dm %02ds", (int)took / 60, (int)took % 60);
     else if (took >= SHOW_ELAPSED_S) snprintf(elapsed, sizeof elapsed, " %ds", (int)took);
-    fprintf(r->out, "\r\033[2m%s %s%s\033[0m\033[K", frame, r->busy, elapsed);
+    fputc('\r', r->out);
+    outer_gutter(r);
+    fprintf(r->out, "\033[2m%s %s%s\033[0m\033[K", frame, r->busy, elapsed);
     fflush(r->out);
 }
 
@@ -140,7 +163,10 @@ void render_busy(Renderer *r, const char *label) {
     if (!r->busy) r->busy_since = mono_s();         /* working, then thinking: one wait, one clock */
     r->busy = label;
     if (r->animate) draw_busy(r);
-    else fprintf(r->out, "\033[2m%s\033[0m", label);
+    else {
+        outer_gutter(r);
+        fprintf(r->out, "\033[2m%s\033[0m", label);
+    }
     fflush(r->out);
     pthread_mutex_unlock(&spin_lock);
 }
@@ -156,8 +182,11 @@ void render_close_line(Renderer *r) {
 
 void render_dim(Renderer *r, const char *text) {
     render_close_line(r);
-    if (r->color) fprintf(r->out, "\033[2m%s\033[0m\n", text);
-    else fprintf(r->out, "%s\n", text);
+    if (r->color) fputs("\033[2m", r->out);
+    render_write(r, text);
+    if (r->color) fputs("\033[0m", r->out);
+    fputc('\n', r->out);
+    r->midline = false;
     render_shown(r);
     fflush(r->out);
 }
@@ -287,8 +316,10 @@ static void md_draw(Renderer *r, size_t n) {
     r->md_scan = r->md_scan > n ? r->md_scan - n : 0;
     int cols = columns(r);
     MdLook look = {.color = r->color, .accent = pal(r)->chrome, .rail = pal(r)->rail,
-                   .base = r->color ? pal(r)->reply : NULL, .mark = r->color ? REPLY_MARK : NULL, .width = cols};
-    if (look.mark && cols > 2) look.width = cols - 2;    /* the mark takes the first two columns */
+                   .base = r->color ? pal(r)->reply : NULL, .mark = r->color ? REPLY_MARK : NULL, .width = cols,
+                   .gutter = r->color ? r->gutter : 0};
+    int reserved = (look.mark ? 2 : 0) + look.gutter;
+    if (cols > reserved) look.width = cols - reserved;   /* the mark and gutter take the first columns */
     char *out = markdown_render(text, n, &look);
     if (*out) {
         r->md_drawing = true;       /* what begin_block closes is the line before, not the rest of this text */
@@ -353,6 +384,30 @@ static void md_feed(Renderer *r, const char *delta) {
     if (cut) md_draw(r, cut);
 }
 
+/* Raw replies and reasoning share the same line walk. Only the interactive display adds the outer gutter and a
+   reply mark; the older plain and headless paths keep their bytes. */
+static void stream_raw(Renderer *r, const char *delta, bool thinking) {
+    for (const char *p = delta; *p;) {
+        if (!r->midline) {
+            outer_gutter(r);
+            if (thinking && r->color)
+                fprintf(r->out, "\033[%sm" THINK_MARK "\033[0;2;3m", pal(r)->rail);
+            else if (!thinking && r->color && r->gutter > 0)
+                fprintf(r->out, "\033[0;%sm" REPLY_MARK "\033[0m", pal(r)->reply);
+        }
+        size_t len = strcspn(p, "\n");
+        fwrite(p, 1, len, r->out);
+        p += len;
+        r->midline = *p != '\n';
+        if (*p == '\n') {
+            if (thinking && r->color) fputs("\033[0m\n", r->out);
+            else fputc('\n', r->out);
+            p++;
+            r->midline = false;
+        }
+    }
+}
+
 static void stream_piece(Renderer *r, const char *delta, bool thinking) {
     if (!delta || !*delta) return;
     if (!thinking && r->markdown) {
@@ -373,23 +428,7 @@ static void stream_piece(Renderer *r, const char *delta, bool thinking) {
     size_t len = strlen(delta), trailing = 0;
     while (trailing < len && delta[len - 1 - trailing] == '\n') trailing++;
     r->newlines = trailing == len ? r->newlines + (int)trailing : (int)trailing;
-    if (!thinking || !r->color) {
-        fputs(delta, r->out);
-        r->midline = delta[strlen(delta) - 1] != '\n';
-    } else {
-        /* thinking: a mark at the start of each line, then dim italic text */
-        for (const char *p = delta; *p;) {
-            if (!r->midline) fprintf(r->out, "\033[%sm" THINK_MARK "\033[0;2;3m", pal(r)->rail);
-            size_t len = strcspn(p, "\n");
-            fwrite(p, 1, len, r->out);
-            p += len;
-            r->midline = *p != '\n';
-            if (*p == '\n') {
-                fputs("\033[0m\n", r->out);
-                p++;
-            }
-        }
-    }
+    stream_raw(r, delta, thinking);
     if (r->midline) r->newlines = 0;
     fflush(r->out);
 }
@@ -418,6 +457,7 @@ static void show_row(Renderer *r, const Row *row, size_t at, size_t n, size_t wi
                             : row->kind == LINE_HUNK ? p->chrome
                             : row->kind == LINE_HEADER ? "1"
                                                        : "2";
+        outer_gutter(r);
         fprintf(r->out, "\033[2;%sm%s\033[0;%sm%s\033[0m\n", p->tool, rail, style, cut);
     }
     free(cut);
@@ -459,7 +499,8 @@ static void show_result(Renderer *r, const char *result) {
     for (int i = head + skip; i < n; i++) rows[k++] = (Row){lines[i], kinds[i]};
 
     int cols = r->color ? columns(r) : 0;
-    size_t width = cols > 22 && cols - 2 < 200 ? (size_t)cols - 2 : 200;
+    int available = cols - 2 - (r->color ? r->gutter : 0);
+    size_t width = cols > 22 && available > 0 && available < 200 ? (size_t)available : 200;
     for (size_t i = 0; i < k; i++) show_row(r, &rows[i], i, k, width);
     if (k) render_shown(r);
     fflush(r->out);
@@ -482,8 +523,10 @@ void render_event(void *ctx, const char *kind, const cJSON *data) {
         bool more = text[first] != 0;
         text[first] = 0;
         char *cut = utf8_clip(text, 200);
-        if (r->color) fprintf(r->out, "\033[1;%sm$\033[0m %s%s\n", pal(r)->tool, cut, more ? " \xe2\x80\xa6" : "");
-        else fprintf(r->out, "$ %s%s\n", cut, more ? " \xe2\x80\xa6" : "");
+        if (r->color) {
+            outer_gutter(r);
+            fprintf(r->out, "\033[1;%sm$\033[0m %s%s\n", pal(r)->tool, cut, more ? " \xe2\x80\xa6" : "");
+        } else fprintf(r->out, "$ %s%s\n", cut, more ? " \xe2\x80\xa6" : "");
         render_shown(r);
         fflush(r->out);
         free(cut);

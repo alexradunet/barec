@@ -81,8 +81,10 @@ the window, when known) and the session's tokens; `/status` shows them at any ti
 On a terminal with color (not `NO_COLOR`, not `TERM=dumb`), what you sent starts with a colored `▌`. Every line of a
 reply starts with `❯` and is drawn in the reply's own color, and a command's `$ command` line and the rail
 (`┌ │ └`) its output hangs on are drawn in a different color again, so a reply and a command's run never look alike.
-Reasoning lines start with a dim `┊` and are dim italic. A command's output is cut to the terminal's width. Output
-that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a `diff --git` line, as `git diff` prints)
+Reasoning lines start with a dim `┊` and are dim italic. Interactive color output also has a two-space left gutter,
+including on metadata and every line of multiline output; raw replies (`/markdown off`) get the same `❯` mark as
+formatted ones. Plain output, `NO_COLOR` and headless runs keep their original layout. A command's output is cut to
+the terminal's width. Output that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a `diff --git` line, as `git diff` prints)
 shows added lines green and removed ones red. While the model works, a dim spinner with `working…`, `thinking…` (when
 reasoning is hidden) or `running…` (while a command runs) holds the last line until something is shown; after 10
 seconds it counts them. Escape sequences in a
