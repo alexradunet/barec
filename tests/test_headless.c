@@ -471,8 +471,76 @@ TEST(edit_the_api_rejects_is_taken_back) {
     EXPECT_EXIT(ONE(srv, "do it"), 0);
     const cJSON *sent = fake_request(srv, 3);
     EXPECT_LACKS(t_user_texts(sent), "NOTES: all I need");
+    EXPECT_INT_EQ(cJSON_GetArraySize(t_tool_results(sent)), 2);     /* the call that made the edit was run: it stays */
     EXPECT(starts_with(last_user(sent), "[harness] the API rejected your edited transcript (HTTP 400); the last "
                                         "accepted transcript was restored. Error: "));
+    fake_stop(srv);
+}
+
+/* The person's edit between two runs: task becomes with in the first message. */
+static void reword(const char *with) {
+    char *path = path_join(t_last_session(), "transcript.json"), *raw = t_read(path);
+    char *edited = str_replace(raw, "first task", with);
+    REQUIRE(strcmp(raw, edited) != 0);
+    t_write(path, edited);
+}
+
+#define REFUSED "{'error': 400, 'payload': {'error': {'message': 'messages[1]: bad', 'type': 'bad'}}}"
+
+/* The message sent on top of a refused edit is the person's, not part of the edit: the model still gets it. */
+TEST(a_message_sent_with_a_rejected_edit_is_kept) {
+    fake_chat *srv = FAKE("{'content': 'one'}", REFUSED, "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "first task"), 0);
+    reword("reworded task");
+    EXPECT_EXIT(ONE(srv, "SECOND MESSAGE", "-c"), 0);
+    EXPECT_CONTAINS(t_user_texts(fake_request(srv, 1)), "reworded task");
+    const cJSON *sent = fake_request(srv, 2);
+    const char *texts = t_user_texts(sent), *restored = strstr(texts, "first task");
+    EXPECT_LACKS(texts, "reworded task");
+    EXPECT(restored && strstr(restored, "\n---\nSECOND MESSAGE\n---\n[harness] the API rejected your edited "));
+    EXPECT(starts_with(last_user(sent), "[harness] the API rejected your edited transcript (HTTP 400)"));
+    fake_stop(srv);
+}
+
+/* A turn that failed on something else leaves the edit undecided: both messages sent on top of it are kept. */
+TEST(messages_sent_before_an_edit_is_rejected_are_all_kept) {
+    fake_chat *srv = FAKE("{'content': 'one'}", "{'error': 401, 'payload': {'error': {'message': 'no'}}}", REFUSED,
+                          "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "first task"), 0);
+    reword("reworded task");
+    EXPECT_EXIT(ONE(srv, "SECOND MESSAGE", "-c"), 1);
+    EXPECT_EXIT(ONE(srv, "THIRD MESSAGE", "-c"), 0);
+    EXPECT_CONTAINS(t_user_texts(fake_request(srv, 3)), "\n---\nSECOND MESSAGE\n---\nTHIRD MESSAGE\n---\n");
+    fake_stop(srv);
+}
+
+/* An accepted edit is what a later refused one goes back to, with the message sent on top of it. */
+TEST(a_rejected_edit_goes_back_to_the_edit_accepted_before_it) {
+    fake_chat *srv = FAKE("{'content': 'one'}", "{}", REFUSED, "{'content': 'ok'}");
+    fake_on(srv, 1, edit, NULL);
+    EXPECT_EXIT(ONE(srv, "first task"), 0);
+    reword("reworded task");
+    EXPECT_EXIT(ONE(srv, "SECOND MESSAGE", "-c"), 0);
+    const char *texts = t_user_texts(fake_request(srv, 3));
+    EXPECT_CONTAINS(texts, "reworded task");
+    EXPECT_CONTAINS(texts, "\n---\nSECOND MESSAGE\n---\n");
+    EXPECT_LACKS(texts, "NOTES: all I need");
+    fake_stop(srv);
+}
+
+/* Results given to calls the edit left open belong to the edit, and go with it. */
+TEST(results_added_to_a_rejected_edit_go_with_it) {
+    fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'echo one'}]]}", "{'content': 'one'}", REFUSED,
+                          "{'content': 'ok'}");
+    EXPECT_EXIT(ONE(srv, "first task"), 0);
+    char *path = path_join(t_last_session(), "transcript.json");
+    cJSON *data = json_load_file(path), *items = cJSON_GetObjectItem(data, "items");
+    for (int i = 0; i < cJSON_GetArraySize(items); i++)
+        if (!strcmp(jstr(cJSON_GetArrayItem(items, i), "role"), "tool")) cJSON_DeleteItemFromArray(items, i--);
+    EXPECT_INT_EQ(json_save(path, data, JF_INDENT), 0);
+    EXPECT_EXIT(ONE(srv, "SECOND MESSAGE", "-c"), 0);
+    EXPECT_STR_EQ(t_roles(fake_request(srv, 3)), "system,user,assistant,tool,user,assistant,user,user,user,user");
+    EXPECT_CONTAINS(t_user_texts(fake_request(srv, 3)), "\n---\nSECOND MESSAGE\n---\n");
     fake_stop(srv);
 }
 

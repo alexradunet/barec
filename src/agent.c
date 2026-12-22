@@ -213,13 +213,29 @@ int agent_save_meta(Agent *a) {
     return rc;
 }
 
-int agent_save_transcript(Agent *a, bool good) {
+/* The conversation as transcript.json holds it. */
+static char *transcript_text(const Agent *a) {
     cJSON *wrap = cJSON_CreateObject();
     cJSON_AddItemReferenceToObject(wrap, "items", a->items);
-    char *text = json_dump(wrap, JF_INDENT), *raw = fmt("%s\n", text), *path = path_join(a->h, "transcript.json");
-    char sha[65], *error = NULL;
+    char *text = json_dump(wrap, JF_INDENT), *raw = fmt("%s\n", text);
     cJSON_Delete(wrap);
     free(text);
+    return raw;
+}
+
+/* Keeps raw as the transcript to go back to when the server refuses an edit; -1 with *error. */
+static int save_last_good(const Agent *a, const char *raw, size_t len, char **error) {
+    char *last = path_join(a->h, LAST_GOOD), *logs = path_dir(last);
+    int rc = mkdir_p(logs, 0777) == 0 && write_file_atomic(last, raw, len) == 0 ? 0 : -1;
+    if (rc != 0) *error = fmt("could not save %s: %s", last, strerror(errno));
+    free(logs);
+    free(last);
+    return rc;
+}
+
+int agent_save_transcript(Agent *a, bool good) {
+    char *raw = transcript_text(a), *path = path_join(a->h, "transcript.json");
+    char sha[65], *error = NULL;
     size_t len = strlen(raw);
     sha256_hex(raw, len, sha);
     /* An edited transcript becomes "last good" only once the API has accepted it; a crashed turn never does. */
@@ -241,16 +257,20 @@ int agent_save_transcript(Agent *a, bool good) {
         a->saved_len = cJSON_GetArraySize(a->items);
         jset_str(a->meta, "transcript_sha", a->sha);
         jset_num(a->meta, "transcript_items", a->saved_len);
-        char *last = path_join(a->h, LAST_GOOD), *logs = path_dir(last);
-        if (keep && (mkdir_p(logs, 0777) != 0 || write_file_atomic(last, raw, len) != 0))
-            rc = io_failed(a, fmt("could not save %s: %s", last, strerror(errno)));
-        free(logs);
-        free(last);
+        if (keep && save_last_good(a, raw, len, &error) != 0) rc = io_failed(a, error);
         if (rc == 0) rc = agent_save_meta(a);
     }
     free(path);
     free(raw);
     return rc;
+}
+
+/* In state.json while an edit waits for the server's verdict: how many items came from the edited file. Those after
+   them (the person's message, this turn's calls and results) are not part of the edit and outlive its refusal. */
+#define EDITED_ITEMS "transcript_edited_items"
+
+static int edited_items(const Agent *a) {
+    return (int)jnum(a->meta, EDITED_ITEMS, cJSON_GetArraySize(a->items));
 }
 
 static cJSON *num_or_null(bool has, double value) {
@@ -270,6 +290,7 @@ static void adopt(Agent *a, cJSON *items, int before, const char *when, size_t b
     a->items = items;
     a->saved_len = after;
     a->edited_pending = true;
+    jset_num(a->meta, EDITED_ITEMS, after);
     meta_add(a, "transcript_edits", 1);
     char *kept = tail ? fmt("; the %d items of the current turn were appended after them", tail) : xstrdup("");
     sl_take(&a->notes, fmt("[harness] loaded your edited transcript.json (%d -> %d items%s).", before, after, kept));
@@ -323,13 +344,7 @@ static int reconcile(Agent *a, cJSON *pending, cJSON **tail, char **error) {
         jset_num(a->meta, "transcript_items", jnum(pending, "items", 0));
         cJSON_Delete(*tail);                        /* the new transcript holds it */
         *tail = NULL;
-        char *last = path_join(a->h, LAST_GOOD), *logs = path_dir(last);
-        if (jget_truthy(pending, "last_good") && (mkdir_p(logs, 0777) != 0 || write_file_atomic(last, raw, len) != 0)) {
-            *error = fmt("could not save %s: %s", last, strerror(errno));
-            rc = -1;
-        }
-        free(logs);
-        free(last);
+        if (jget_truthy(pending, "last_good")) rc = save_last_good(a, raw, len, error);
     } else if (strcmp(sha, old)) {
         *error = fmt("a save of session %s was cut short, and transcript.json has changed since, so barec cannot tell "
                      "which conversation is current. Check %s (%s is the last one the server accepted), then remove "
@@ -384,8 +399,14 @@ static int load_transcript(Agent *a, cJSON *tail, char **error) {
 
 /* Give tool calls left without a result (a crash mid-turn) an error result, so the next request is valid. */
 static int repair_tool_pairs(Agent *a) {
+    const cJSON *own = cJSON_GetArrayItem(a->items, edited_items(a)), *it;
     int added = chat_pair_calls(a->items, NO_RESULT);
     if (added) {
+        if (a->edited_pending) {                    /* results put among the edited items moved where they end */
+            int edited = 0;
+            for (it = a->items->child; it && it != own; it = it->next) edited++;
+            jset_num(a->meta, EDITED_ITEMS, edited);
+        }
         sl_take(&a->notes, fmt("[harness] %d tool call(s) had no result because the agent process stopped "
                                "before they returned; each got an error result. Re-run them if still needed.", added));
         if (agent_save_transcript(a, true) != 0) return -1;
@@ -795,6 +816,32 @@ static void add_note(Agent *a, const char *what, const char *body, size_t limit)
     free(cut);
 }
 
+/* The server refused the edited transcript: the last accepted one (restored, taken) replaces the edited items, and
+   what was added after them stays, in order, before the note. */
+static void take_back_edit(Agent *a, cJSON *restored, const ModelError *e) {
+    int edited = edited_items(a);
+    cJSON *own;
+    while ((own = cJSON_DetachItemFromArray(a->items, edited))) cJSON_AddItemToArray(restored, own);
+    cJSON_Delete(a->items);
+    a->items = restored;
+    a->edited_pending = false;
+    char *cut = utf8_clip(e->body, 1500);
+    char *note = fmt("[harness] the API rejected your edited transcript (HTTP %d); the last accepted "
+                     "transcript was restored. Error: %s", e->status, cut);
+    agent_append_note(a, note);
+    free(note);
+    free(cut);
+}
+
+/* The server accepted the edited transcript as it was sent, so a later edit it refuses goes back to this one. */
+static int accept_edit(Agent *a) {
+    char *raw = transcript_text(a), *error = NULL;
+    int rc = save_last_good(a, raw, strlen(raw), &error) == 0 ? 0 : io_failed(a, error);
+    free(raw);
+    a->edited_pending = false;
+    return rc;
+}
+
 /* A model call that failed for good. Either the conversation is repaired, saved, and the model is called again
    (NULL), or the turn ends with a status and *summary. Transport retries are not decided here: call_model made them. */
 static const char *after_failure(Agent *a, const ModelError *e, char **summary) {
@@ -815,15 +862,7 @@ static const char *after_failure(Agent *a, const ModelError *e, char **summary) 
                                             "nothing was restored.", why, last_good));
         free(why);
     } else if (restored) {
-        cJSON_Delete(a->items);
-        a->items = restored;
-        char *cut = utf8_clip(e->body, 1500);
-        char *note = fmt("[harness] the API rejected your edited transcript (HTTP %d); the last accepted "
-                         "transcript was restored. Error: %s", e->status, cut);
-        agent_append_note(a, note);
-        free(note);
-        free(cut);
-        a->edited_pending = false;
+        take_back_edit(a, restored, e);
     } else if (e->status == 400 && re_search(UNPAIRED, e->body) && (repaired = repair_tool_pairs(a))) {
         if (repaired < 0) status = unsaved(a, summary, false);
         free(last_good);
@@ -933,7 +972,11 @@ static const char *run_turn(Agent *a, char **summary) {
             if (rc < 0 || status) return status;
             continue;
         }
-        a->edited_pending = false;                  /* the API accepted what we sent */
+        if (a->edited_pending && accept_edit(a) != 0) {
+            cJSON_Delete(answer.message);
+            free(answer.model);
+            return unsaved(a, summary, false);
+        }
         account(a, &answer);
         cJSON *msg = answer.message;
         bool incomplete = answer.cut;
