@@ -267,12 +267,9 @@ typedef struct {
     sb name, arguments;
 } call_slot;
 
-typedef struct {
+struct chat_stream {
     Agent *agent;
     sse_parser sse;
-    bool streaming, decided, wants_stream;
-    const http_result *res;
-    sb raw;                             /* a body that is one JSON document, not a stream */
     sb content, reasoning;
     char *model, *finish;
     call_slot *slots;                   /* in the order of their index */
@@ -280,7 +277,7 @@ typedef struct {
     cJSON *usage;
     bool done, started_reasoning;
     char *fail_code, *fail_body;        /* an error chunk inside the stream */
-} stream;
+};
 
 /* The slot a streamed tool call's index names, kept to a range a reply can have before it is cast. */
 static int call_index(const cJSON *index, int fallback) {
@@ -289,7 +286,7 @@ static int call_index(const cJSON *index, int fallback) {
 }
 
 /* The slot for index, made when it is new; valid until the next call. */
-static call_slot *slot_for(stream *st, int index) {
+static call_slot *slot_for(chat_stream *st, int index) {
     int at = 0;
     while (at < st->nslots && st->slots[at].index < index) at++;
     if (at < st->nslots && st->slots[at].index == index) return &st->slots[at];
@@ -308,7 +305,7 @@ static call_slot *slot_for(stream *st, int index) {
 }
 
 /* The finished calls as the message's tool_calls; the slots are left without them. */
-static cJSON *take_calls(stream *st) {
+static cJSON *take_calls(chat_stream *st) {
     cJSON *calls = cJSON_CreateArray();
     for (int i = 0; i < st->nslots; i++) {
         call_slot *slot = &st->slots[i];
@@ -322,15 +319,15 @@ static cJSON *take_calls(stream *st) {
 }
 
 /* One piece of a tool call added to its slot. */
-static void add_call_delta(stream *st, const cJSON *tc) {
+static void add_call_delta(chat_stream *st, const cJSON *tc) {
     call_slot *slot = slot_for(st, call_index(jobj(tc, "index"), st->nslots));
     if (jget_truthy(tc, "id") && jstr(tc, "id")) jset_str(slot->call, "id", jstr(tc, "id"));
     sb_adds(&slot->name, jstr(jobj(tc, "function"), "name"));
     sb_adds(&slot->arguments, jstr(jobj(tc, "function"), "arguments"));
     const cJSON *field;
-    cJSON_ArrayForEach(field, tc) {                 /* vendor fields on a tool call are kept */
+    cJSON_ArrayForEach(field, tc) {                 /* vendor fields on a tool call are kept; a list has no keys */
         const char *k = field->string;
-        if (!strcmp(k, "index") || !strcmp(k, "id") || !strcmp(k, "type") || !strcmp(k, "function")
+        if (!k || !strcmp(k, "index") || !strcmp(k, "id") || !strcmp(k, "type") || !strcmp(k, "function")
             || cJSON_IsNull(field))
             continue;
         cJSON *have = jobj(slot->call, k);
@@ -365,7 +362,7 @@ static char *wrap_error(const cJSON *error, char **code) {
 
 static void on_event(void *ctx, const char *event, const char *data) {
     (void)event;
-    stream *st = ctx;
+    chat_stream *st = ctx;
     if (st->done || st->fail_body) return;
     char *trimmed = str_strip(data);
     bool end = !strcmp(trimmed, "[DONE]");
@@ -416,20 +413,6 @@ static void on_event(void *ctx, const char *event, const char *data) {
     cJSON_Delete(chunk);
 }
 
-static bool on_data(void *ctx, const char *data, size_t n) {
-    stream *st = ctx;
-    if (!st->decided) {
-        const char *type = st->res->content_type ? st->res->content_type : "";
-        st->streaming = ci_find(type, "event-stream") || (st->wants_stream && !ci_find(type, "json"));
-        st->decided = true;
-    }
-    st->agent->response_started = true;
-    if (st->streaming) return sse_feed(&st->sse, data, n);
-    if (st->raw.len + n > MAX_ANSWER_BYTES) return false;
-    sb_add(&st->raw, data, n);
-    return true;
-}
-
 /* Ids unique across the transcript: a result is paired with its call by id, so an id an earlier reply also used
    would count that reply's result as this call's. */
 static void name_calls(cJSON *calls) {
@@ -444,7 +427,7 @@ static void name_calls(cJSON *calls) {
     }
 }
 
-static void stream_reply(stream *st, Reply *out) {
+void chat_stream_reply(chat_stream *st, Reply *out) {
     Agent *a = st->agent;
     if (st->started_reasoning) agent_on_stream(a, STREAM_REASONING_END, NULL);
     agent_on_stream(a, STREAM_END, NULL);
@@ -462,6 +445,42 @@ static void stream_reply(stream *st, Reply *out) {
     reply_set(out, msg, st->usage, st->model, st->finish);
 }
 
+chat_stream *chat_stream_new(Agent *a) {
+    chat_stream *st = xmalloc(sizeof *st);
+    memset(st, 0, sizeof *st);
+    st->agent = a;
+    sse_init(&st->sse, on_event, st);
+    sb_init(&st->content);
+    sb_init(&st->reasoning);
+    return st;
+}
+
+bool chat_stream_feed(chat_stream *st, const char *data, size_t n) {
+    return sse_feed(&st->sse, data, n);
+}
+
+void chat_stream_end(chat_stream *st) {
+    sse_finish(&st->sse);
+}
+
+void chat_stream_free(chat_stream *st) {
+    sse_free(&st->sse);
+    sb_free(&st->content);
+    sb_free(&st->reasoning);
+    free(st->model);
+    free(st->finish);
+    free(st->fail_code);
+    free(st->fail_body);
+    for (int i = 0; i < st->nslots; i++) {
+        cJSON_Delete(st->slots[i].call);
+        sb_free(&st->slots[i].name);
+        sb_free(&st->slots[i].arguments);
+    }
+    free(st->slots);
+    cJSON_Delete(st->usage);
+    free(st);
+}
+
 static void reply_from_json(const cJSON *data, Reply *r) {
     const cJSON *choice = cJSON_GetArrayItem(jobj(data, "choices"), 0), *msg = jobj(choice, "message");
     cJSON *out = cJSON_CreateObject();
@@ -477,6 +496,28 @@ static void reply_from_json(const cJSON *data, Reply *r) {
                              : jget_truthy(msg, "reasoning") ? jobj(msg, "reasoning") : NULL;
     if (reasoning) cJSON_AddItemToObject(out, "reasoning_content", cJSON_Duplicate(reasoning, true));
     reply_set(r, out, jobj(data, "usage"), jstr(data, "model"), jstr(choice, "finish_reason"));
+}
+
+/* Where an answer's bytes go: a stream is parsed as it comes, one JSON document is kept whole. */
+typedef struct {
+    chat_stream *st;
+    bool streaming, decided, wants_stream;
+    const http_result *res;
+    sb raw;
+} answer;
+
+static bool on_data(void *ctx, const char *data, size_t n) {
+    answer *in = ctx;
+    if (!in->decided) {
+        const char *type = in->res->content_type ? in->res->content_type : "";
+        in->streaming = ci_find(type, "event-stream") || (in->wants_stream && !ci_find(type, "json"));
+        in->decided = true;
+    }
+    in->st->agent->response_started = true;
+    if (in->streaming) return chat_stream_feed(in->st, data, n);
+    if (in->raw.len + n > MAX_ANSWER_BYTES) return false;
+    sb_add(&in->raw, data, n);
+    return true;
 }
 
 static const char *net_problem(const http_result *res, char **owned) {
@@ -498,31 +539,30 @@ static void send_once(Agent *a, const char *token, CallResult *out, bool *retry_
     char *raw = json_dump(body, JF_TIGHT);
     const char *headers[] = {"Content-Type: application/json", auth, NULL};
     http_result res;
-    stream st = {.agent = a, .res = &res, .wants_stream = jget_truthy(body, "stream")};
-    sse_init(&st.sse, on_event, &st);
-    sb_init(&st.raw);
-    sb_init(&st.content);
-    sb_init(&st.reasoning);
+    chat_stream *st = chat_stream_new(a);
+    answer in = {.st = st, .res = &res, .wants_stream = jget_truthy(body, "stream")};
+    sb_init(&in.raw);
     double idle = jnum(cfg, "stream_idle_timeout_ms", 300000) / 1000;
     http_request req = {.url = url, .headers = headers, .body = raw, .cancellable = true,
-                        .idle_timeout_s = idle < 0.001 ? 0.001 : idle, .on_data = on_data, .ctx = &st};
+                        .idle_timeout_s = idle < 0.001 ? 0.001 : idle, .on_data = on_data, .ctx = &in};
     http_perform(&req, &res);
-    if (st.streaming) sse_finish(&st.sse);
+    if (in.streaming) chat_stream_end(st);
+    bool complete = st->done || st->finish || st->fail_body;
     char *owned = NULL;
     out->retry_after = -1;
     if (res.net == NET_CANCELLED || g_cancel) {
         out->kind = CALL_CANCELLED;
-    } else if (res.net == NET_TOO_LARGE && !st.done && !st.finish && !st.fail_body) {
+    } else if (res.net == NET_TOO_LARGE && !complete) {
         out->kind = CALL_UNREADABLE;
         out->net = res.net;
         out->body = xstrdup(res.error);
-    } else if (res.net != NET_OK && (res.started || a->response_started) && !st.done && !st.finish && !st.fail_body) {
+    } else if (res.net != NET_OK && (res.started || a->response_started) && !complete) {
         out->kind = CALL_INTERRUPTED;
         out->body = xstrdup(res.net == NET_TIMEOUT ? "the service did not answer in time"
                             : res.error ? res.error : "the connection was cut");
         out->problem = xstrdup(res.net == NET_TIMEOUT ? "the service did not answer in time"
                                : "the connection was cut before the reply was finished");
-    } else if (res.net != NET_OK && !st.done && !st.finish && !st.fail_body) {
+    } else if (res.net != NET_OK && !complete) {
         out->kind = CALL_NETWORK;
         out->net = res.net;
         out->problem = xstrdup(net_problem(&res, &owned));
@@ -535,26 +575,26 @@ static void send_once(Agent *a, const char *token, CallResult *out, bool *retry_
             a->no_stream_options = true;
             *retry_plain = true;
         }
-    } else if (st.streaming && st.fail_body) {
+    } else if (in.streaming && st->fail_body) {
         out->kind = CALL_STREAM_FAILURE;
-        out->code = st.fail_code ? xstrdup(st.fail_code) : NULL;
-        out->body = xstrdup(st.fail_body);
+        out->code = st->fail_code ? xstrdup(st->fail_code) : NULL;
+        out->body = xstrdup(st->fail_body);
         out->retry_after = parse_retry_after(res.retry_after);
-    } else if (st.streaming) {
-        if (!st.done && !st.finish) {
+    } else if (in.streaming) {
+        if (!st->done && !st->finish) {
             out->kind = CALL_INTERRUPTED;
             out->body = xstrdup("the stream ended before its final chunk");
             out->problem = xstrdup("the connection was cut before the reply was finished");
         } else {
             out->kind = CALL_OK;
-            stream_reply(&st, &out->reply);
+            chat_stream_reply(st, &out->reply);
         }
     } else {
         /* A server that ignored "stream" answers with one JSON document, which must be a finished response. */
-        cJSON *data = cJSON_Parse(st.raw.s);
+        cJSON *data = cJSON_Parse(in.raw.s);
         const cJSON *choice = cJSON_GetArrayItem(jobj(data, "choices"), 0);
         if (!data) {
-            char *why = json_error(st.raw.s);
+            char *why = json_error(in.raw.s);
             out->kind = CALL_UNREADABLE;
             out->body = fmt("the API returned a response that could not be parsed (%s)", why ? why : "not JSON");
             free(why);
@@ -585,21 +625,8 @@ static void send_once(Agent *a, const char *token, CallResult *out, bool *retry_
     free(auth);
     free(raw);
     cJSON_Delete(body);
-    sse_free(&st.sse);
-    sb_free(&st.raw);
-    sb_free(&st.content);
-    sb_free(&st.reasoning);
-    free(st.model);
-    free(st.finish);
-    free(st.fail_code);
-    free(st.fail_body);
-    for (int i = 0; i < st.nslots; i++) {
-        cJSON_Delete(st.slots[i].call);
-        sb_free(&st.slots[i].name);
-        sb_free(&st.slots[i].arguments);
-    }
-    free(st.slots);
-    cJSON_Delete(st.usage);
+    chat_stream_free(st);
+    sb_free(&in.raw);
     http_result_free(&res);
 }
 

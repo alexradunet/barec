@@ -353,6 +353,14 @@ void agent_on_stream(Agent *a, int event, const char *delta);
 cJSON *chat_user(const char *text);
 cJSON *chat_tool_result(const char *call_id, const char *output);
 cJSON *chat_body(Agent *a);
+/* A streamed reply as its bytes arrive: feed (false: an event too large), end, then the reply it adds up to. The text
+   is shown through a's observer as it comes. */
+typedef struct chat_stream chat_stream;
+chat_stream *chat_stream_new(Agent *a);
+bool chat_stream_feed(chat_stream *st, const char *data, size_t n);
+void chat_stream_end(chat_stream *st);
+void chat_stream_reply(chat_stream *st, Reply *out);
+void chat_stream_free(chat_stream *st);
 void chat_send(Agent *a, const char *token, CallResult *out);
 cJSON *chat_open_calls(const cJSON *items);                     /* array of id strings */
 int chat_pair_calls(cJSON *items, const char *text);

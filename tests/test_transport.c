@@ -381,3 +381,45 @@ TEST(a_reply_that_is_not_streamed_gets_ids_for_its_calls) {
     EXPECT(a && b && starts_with(a, "call_") && starts_with(b, "call_") && strcmp(a, b));
     fake_stop(srv);
 }
+
+/* The whole stream in pieces of step bytes; the message it adds up to. */
+static cJSON *assembled(const char *body, size_t step) {
+    Agent *a = agent_new(t_tmp());
+    chat_stream *st = chat_stream_new(a);
+    size_t len = strlen(body);
+    for (size_t at = 0; at < len; at += step)
+        EXPECT(chat_stream_feed(st, body + at, len - at < step ? len - at : step));
+    chat_stream_end(st);
+    Reply r = {0};
+    chat_stream_reply(st, &r);
+    chat_stream_free(st);
+    agent_free(a);
+    free(r.model);
+    return r.message;
+}
+
+/* Two calls whose pieces alternate, the second announced first, with a vendor field on one of them. */
+TEST(interleaved_tool_call_deltas_are_joined_by_index) {
+    static const char body[] =
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"b\",\"function\":{\"name\":\"ba\","
+        "\"arguments\":\"{\"}}]}}]}\n\n"
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"x\":{\"k\":1},\"function\":{"
+        "\"name\":\"bash\"}},{\"index\":1,\"function\":{\"name\":\"sh\",\"arguments\":\"}\"}}]}}]}\n\n"
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"x\":{\"j\":2}}]},"
+        "\"finish_reason\":\"tool_calls\"}]}\n\n";
+    for (size_t step = 1; step < sizeof body; step += 50) {
+        cJSON *message = assembled(body, step);
+        EXPECT_JSON_EQ(message, "{'role': 'assistant', 'content': '', 'tool_calls': ["
+                                "{'id': 'a', 'type': 'function', 'function': {'name': 'bash', 'arguments': ''}, "
+                                "'x': {'k': 1, 'j': 2}}, "
+                                "{'id': 'b', 'type': 'function', 'function': {'name': 'bash', 'arguments': '{}'}}]}");
+        cJSON_Delete(message);
+    }
+}
+
+/* A call that is a list has values without keys, which the vendor fields are copied by. */
+TEST(a_streamed_tool_call_that_is_a_list_is_survived) {
+    cJSON *message = assembled("data: {\"choices\":[{\"delta\":{\"tool_calls\":[[\"bash\"]]}}]}\n\n", 7);
+    EXPECT_INT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(message, "tool_calls")), 1);
+    cJSON_Delete(message);
+}
