@@ -79,6 +79,27 @@ static int on_progress(void *ctx, curl_off_t a, curl_off_t b, curl_off_t c, curl
     return 0;
 }
 
+/* libcurl knows the one certificate file of the system it was built on. The released binary runs on others, so when
+   that file is not there, the first that is. */
+static void find_certificates(CURL *curl) {
+#if LIBCURL_VERSION_NUM >= 0x075400                 /* 7.84.0: CURLINFO_CAINFO */
+    static const char *const files[] = {
+        "/etc/ssl/certs/ca-certificates.crt",       /* Debian, Alpine, Arch */
+        "/etc/pki/tls/certs/ca-bundle.crt",         /* Fedora, RHEL */
+        "/etc/ssl/ca-bundle.pem",                   /* openSUSE */
+        "/etc/ssl/cert.pem", NULL};
+    char *built_in = NULL;
+    if (curl_easy_getinfo(curl, CURLINFO_CAINFO, &built_in) != CURLE_OK || !built_in || is_file(built_in)) return;
+    for (const char *const *file = files; *file; file++) {
+        if (!is_file(*file)) continue;
+        curl_easy_setopt(curl, CURLOPT_CAINFO, *file);
+        return;
+    }
+#else
+    (void)curl;
+#endif
+}
+
 void http_perform(const http_request *req, http_result *res) {
     static bool ready;
     if (!ready) {
@@ -102,6 +123,7 @@ void http_perform(const http_request *req, http_result *res) {
     curl_easy_setopt(curl, CURLOPT_URL, req->url);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "barec/" BAREC_VERSION);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    find_certificates(curl);
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errbuf);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, on_header);
