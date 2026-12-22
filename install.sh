@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build barec from source and install it. It needs a C compiler, make, and the libcurl and readline headers.
+# Build barec from source and install it. It needs a C compiler, make, the libcurl and readline headers, and bash,
+# which runs the model's commands.
 #
 #   curl -LsSf https://raw.githubusercontent.com/alexradunet/barec/main/install.sh | sh
 #   sh install.sh                      # from a checkout: builds that checkout
@@ -31,14 +32,14 @@ hint() {
         echo "  sudo apt-get install build-essential libcurl4-openssl-dev libreadline-dev"
     elif command -v dnf >/dev/null 2>&1; then
         echo "  sudo dnf install gcc make libcurl-devel readline-devel"
+    elif command -v zypper >/dev/null 2>&1; then
+        echo "  sudo zypper install gcc make libcurl-devel readline-devel"
     elif command -v pacman >/dev/null 2>&1; then
         echo "  sudo pacman -S base-devel curl readline"
     elif command -v apk >/dev/null 2>&1; then
-        echo "  sudo apk add build-base curl-dev readline-dev"
+        echo "  apk add build-base curl-dev readline-dev bash git   # as root"
     elif command -v pkg >/dev/null 2>&1; then
-        echo "  sudo pkg install curl readline gmake"
-    elif command -v nix >/dev/null 2>&1; then
-        echo "  nix profile install github:alexradunet/barec   # with Nix, use the flake: it needs no system headers"
+        echo "  sudo pkg install curl readline gmake bash"
     fi
 }
 
@@ -48,6 +49,7 @@ case "$(uname -s)" in
 esac
 command -v cc >/dev/null 2>&1 || { hint >&2; fail "no C compiler (cc) was found"; }
 command -v "$make_cmd" >/dev/null 2>&1 || { hint >&2; fail "$make_cmd was not found"; }
+command -v bash >/dev/null 2>&1 || { hint >&2; fail "bash was not found; barec runs the model's commands with it"; }
 
 # The source: this checkout when the script is a file in one, otherwise a fresh download. Under `curl ... | sh`
 # $0 is the shell, and the folder it is run in is not barec's source.
@@ -104,8 +106,8 @@ case ":$caller_path:" in
     *":$bin_dir:"*) ;;
     *) echo "  export PATH=\"$bin_dir:\$PATH\"   # $bin_dir is not on PATH; add this to your shell's startup file" ;;
 esac
-echo "  llama-server -m MODEL.gguf --jinja   # or Ollama, LM Studio: any OpenAI-compatible server"
-echo "  cd your/project && barec"
+echo "  cd your/project"
+echo "  barec --api-base https://api.example.com/v1 --api-key-env EXAMPLE_API_KEY --model MODEL   # your server's own"
 }
 
 main "$@"

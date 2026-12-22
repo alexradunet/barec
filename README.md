@@ -4,7 +4,7 @@
 
 **An agent for any OpenAI-compatible model: one small C program that gives the model a shell and gets out of the way.**
 
-barec runs one loop against an OpenAI-compatible Chat Completions server, local or hosted. The model
+barec runs one loop against an OpenAI-compatible Chat Completions server. The model
 gets one `bash` tool, a transcript it can edit, and a status line. Everything else is left to the model, or to you and
 your shell. barec is meant to be small, readable and composable: a Unix tool, not a platform.
 
@@ -41,44 +41,57 @@ vendored cJSON and md4c.
 
 ## Install
 
-You need a C compiler, GNU make (`gmake` on the BSDs), and the libcurl and readline headers. Every change is tested on
-Linux and macOS; barec is written to build on the BSDs too, but nothing tests it there.
+barec is built from source, which takes a few seconds. You need a C compiler, GNU make (`gmake` on the BSDs), the
+libcurl and readline headers, and `bash`, which runs the model's commands:
 
 ```sh
-sudo apt-get install build-essential libcurl4-openssl-dev libreadline-dev   # Debian, Ubuntu
-sudo dnf install gcc make libcurl-devel readline-devel                       # Fedora
-xcode-select --install && brew install readline                              # macOS
+sudo apt-get install build-essential libcurl4-openssl-dev libreadline-dev git   # Debian, Ubuntu
+sudo dnf install gcc make libcurl-devel readline-devel git                       # Fedora
+sudo pacman -S --needed base-devel curl readline git                             # Arch
+sudo zypper install gcc make libcurl-devel readline-devel git                    # openSUSE
+apk add build-base curl-dev readline-dev bash git                                # Alpine, as root
+xcode-select --install && brew install readline                                  # macOS
 ```
+
+On any other Linux, install the same things under the names your distribution gives them. Then:
 
 ```sh
-make && make install PREFIX=~/.local
+git clone https://github.com/alexradunet/barec && cd barec
+make && make install PREFIX=~/.local       # ~/.local/bin/barec; as root, PREFIX=/usr/local is the default
 ```
 
-Or use `install.sh`, which builds from source and installs into `~/.local/bin`. Set `PREFIX` to choose another place.
-
-On NixOS, or with Nix on any supported system, use the flake instead — it needs no system headers:
+Or let `install.sh` do both. It installs into `~/.local/bin` (set `PREFIX` to choose another place), says which package
+is missing, and upgrades when it is run again:
 
 ```sh
-nix profile install github:alexradunet/barec   # install barec
-nix run github:alexradunet/barec                # or run it once, without installing
+curl -LsSf https://raw.githubusercontent.com/alexradunet/barec/main/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/alexradunet/barec/main/install.sh | sh     # Alpine has no curl at first
 ```
 
-From a checkout, `nix build` produces `result/bin/barec`, and `nix develop` opens a shell where the plain `make`
-build above works: NixOS has no `/usr/include`, so the compiler needs the store paths that shell exports.
+The binary is linked against the system's libcurl, readline and C library, so build it on the distribution that will
+run it: one built on Debian does not run on Alpine, which has musl instead of glibc. On Alpine, `apk add libcurl
+readline bash` is all it needs to run, so the build packages can go afterwards.
+
+Every change is tested on Ubuntu and macOS. barec is written to build on the BSDs too, but nothing tests it there.
 
 ## Use
 
-Point `barec` at an OpenAI-compatible Chat Completions server with tool calling and streaming, local or hosted.
-Use a context window of at least 128k tokens. For a local server, for example:
+Point `barec` at an OpenAI-compatible Chat Completions server with tool calling and streaming, and a context window of
+at least 128k tokens. There is no default server: name yours in `~/.config/barec/config.json`, or with `--api-base`,
+`--api-key-env` and `--model`.
 
-```sh
-llama-server -m Qwen3-32B-Q4_K_M.gguf --jinja -c 131072 --port 8080
+```json
+{
+  "api_base": "https://api.example.com/v1",
+  "api_key_env": "EXAMPLE_API_KEY",
+  "model": "MODEL",
+  "context_window": 131072
+}
 ```
 
-A model of this size runs, but expect less from it than from a larger one: see [Models](#models).
-
-Ollama does not report its window, so start it with `OLLAMA_CONTEXT_LENGTH=131072` and set `context_window` in
-`config.json`.
+`api_base` includes the `/v1`. `api_key_env` is the name of the environment variable that holds the key, not the key;
+leave it out when the server wants none. Set `context_window` to the model's own: the API does not report it, and
+without it the model is not told how full its context is.
 
 ```sh
 barec                              # interactive session in this directory
@@ -109,7 +122,7 @@ Sessions live in `${XDG_STATE_HOME:-~/.local/state}/barec`; a session is open in
 at a time, and keeps what the next request needs rather than a history of the run
 ([docs/sessions.md](docs/sessions.md)). Every command, flag and setting is in [docs/usage.md](docs/usage.md) and
 [docs/config.md](docs/config.md). Terminal colors and automatic dark/light adaptation are global display settings,
-available in `config.json` and as `programs.barec.display` on NixOS
+available in `config.json`
 ([display settings](docs/config.md#global-display-settings)).
 
 ## Models
@@ -119,7 +132,7 @@ weaker models, the first-party harnesses did better. barec leaves every decision
 the model decides well. Use a model with a long context and reliable tool calling. barec itself has not been
 benchmarked.
 
-Small local models are the weak case. In [another study](https://arxiv.org/abs/2609.20804), of another harness, a 30B
+Small models are the weak case. In [another study](https://arxiv.org/abs/2609.20804), of another harness, a 30B
 model solved 15 points fewer SWE-Bench Verified tasks with bash alone than with a full set of tools, while a 550B model
 solved 3.6 points more. A small model may also never shorten its transcript, and barec stops when the context is full
 (exit status 2) instead of summarizing.

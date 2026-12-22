@@ -29,8 +29,6 @@ name contains name. `make san` builds both into `build/san-test` with `-fsanitiz
 and runs the whole suite there. Any sanitizer report fails the test that triggered it, whatever the exit status.
 `BAREC_TEST_KEEP=1` keeps the tests' folders for a look afterwards.
 
-With Nix, `nix flake check` runs `make test` in the build sandbox, and checks the NixOS module. CI does not run it.
-
 To test a binary built elsewhere, point the runner at it:
 
 ```bash

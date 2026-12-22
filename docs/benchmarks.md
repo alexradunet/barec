@@ -10,10 +10,12 @@ benchmark adapter of its own; a benchmark harness runs it as a command, headless
 in a container only when the container has compatible versions of those libraries. Two ways that work:
 
 - **Build it in the container**, with a C compiler, make and the libcurl and readline headers (on Debian and Ubuntu:
-  `build-essential libcurl4-openssl-dev libreadline-dev`), from a checkout:
+  `build-essential libcurl4-openssl-dev libreadline-dev`; on Alpine: `build-base curl-dev readline-dev`), from a
+  checkout:
   `make && make install PREFIX=/usr/local`.
 - **Build it on an image of the same distribution and release** as the task container, and copy `build/barec` in.
-  The container then needs the runtime libraries (on Debian and Ubuntu: `libcurl4` and `libreadline8`).
+  The container then needs the runtime libraries (on Debian and Ubuntu: `libcurl4` and `libreadline8`; on
+  Alpine: `libcurl` and `readline`).
 
 The task container also needs `bash`, and, if the model is to use it, `git`.
 
@@ -41,5 +43,5 @@ barec --api-base http://<server>/v1 --model <model> -p "$(cat task.txt)" --json 
 Settings that make runs comparable go in `$BAREC_HOME/config.json` (see [config.md](config.md)): for example
 `request_extra` for sampling parameters and `max_retries` for how
 many times a failed request is tried again before the run ends. Without a
-known context window (`context_window`, or a llama.cpp server that reports it) the status line shows the context
+known context window (`context_window`) the status line shows the context
 size without `/ <window>`.

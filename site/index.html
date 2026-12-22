@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>barec: an agent for any OpenAI-compatible model, in one small C program</title>
-<meta name="description" content="barec gives any OpenAI-compatible model, local or hosted, one bash tool, a transcript it can edit and a status line, and gets out of the way. About 7,000 lines of C. No plugins, no MCP, no framework.">
+<meta name="description" content="barec gives any OpenAI-compatible model one bash tool, a transcript it can edit and a status line, and gets out of the way. About 7,000 lines of C. No plugins, no MCP, no framework.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%232b46c7'/%3E%3Crect x='4' y='3' width='3' height='10' fill='%23f6f3ec'/%3E%3C/svg%3E">
 <style>
 /* One file, no JavaScript, no web fonts, no build step: the page follows the program it describes. */
@@ -279,7 +279,7 @@ footer .wide { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; justify-conte
     <h1 class="wordmark">barec<span class="cursor" aria-hidden="true"></span></h1>
     <p class="lede">An agent for any OpenAI-compatible model. One small C program that gives the model a shell
       and gets out of the way.</p>
-    <p class="sub">barec runs one loop against an OpenAI-compatible Chat Completions server, local or hosted. The model
+    <p class="sub">barec runs one loop against an OpenAI-compatible Chat Completions server. The model
       gets one <code>bash</code> tool, a transcript it can edit, and a status line. Everything else is left to the model,
       or to you and your shell. It is a Unix tool, not a platform.</p>
 
@@ -550,8 +550,8 @@ description: Cut a release: bump the version, tag, build, publish.
         <p>Set the server, the model, the effort and timeouts. <code>request_extra</code> adds any field to every
           request as it is, so a server option needs no new code in barec.</p>
 <pre class="code">{
-  "api_base": "http://localhost:11434/v1",
-  "model": "qwen3-coder",
+  "api_base": "https://api.example.com/v1",
+  "model": "MODEL",
   "context_window": 131072,
   "request_extra": { "temperature": 0.6 }
 }</pre>
@@ -586,11 +586,15 @@ description: Cut a release: bump the version, tag, build, publish.
 <section id="install">
   <div class="col">
     <h2><span class="no">5 · Install and run</span>Build it, point it at a model, go.</h2>
-    <p>You need a C compiler, GNU make and the libcurl and readline headers. It is tested on Linux and macOS, and written to build on the BSDs, which nothing tests yet.</p>
+    <p>You need a C compiler, GNU make, the libcurl and readline headers, and bash. It is tested on Linux and macOS, and written to build on the BSDs, which nothing tests yet.</p>
 <pre class="code"><span class="c"># Debian, Ubuntu</span>
 sudo apt-get install build-essential libcurl4-openssl-dev libreadline-dev
 <span class="c"># Fedora</span>
 sudo dnf install gcc make libcurl-devel readline-devel
+<span class="c"># Arch</span>
+sudo pacman -S --needed base-devel curl readline
+<span class="c"># Alpine, as root</span>
+apk add build-base curl-dev readline-dev bash git
 <span class="c"># macOS</span>
 xcode-select --install &amp;&amp; brew install readline
 
@@ -598,21 +602,19 @@ xcode-select --install &amp;&amp; brew install readline
 git clone https://github.com/alexradunet/barec &amp;&amp; cd barec
 make &amp;&amp; make install PREFIX=~/.local</pre>
     <p>Point <code>barec</code> at an OpenAI-compatible model server with tool calling, streaming, and a context window
-      of at least 128k tokens, local or hosted. For example, start a local server. Then run
-      <code>barec</code> in your project:</p>
-<pre class="code">llama-server -m Qwen3-32B-Q4_K_M.gguf --jinja -c 131072 --port 8080
-cd your/project &amp;&amp; barec</pre>
-    <p class="note">For Ollama, use <code>--api-base http://localhost:11434/v1</code> and start it with
-      <code>OLLAMA_CONTEXT_LENGTH=131072</code>. LM Studio's server is at <code>http://localhost:1234/v1</code>. If
-      your server needs a key, put it in an environment variable and name it with <code>--api-key-env</code>. For a
-      hosted provider, use its OpenAI-compatible endpoint with <code>--api-base</code> and <code>--model</code>
-      instead. barec has no telemetry and talks only to the server you configure.</p>
+      of at least 128k tokens. There is no default server. Then run <code>barec</code> in your project:</p>
+<pre class="code">cd your/project
+barec --api-base https://api.example.com/v1 --api-key-env EXAMPLE_API_KEY --model MODEL</pre>
+    <p class="note"><code>--api-key-env</code> names the environment variable that holds the key; leave it out when your
+      server wants none. Put <code>api_base</code>, <code>api_key_env</code>, <code>model</code> and
+      <code>context_window</code> in <code>~/.config/barec/config.json</code> to make them your defaults. barec has no
+      telemetry and talks only to the server you configure.</p>
 
     <h3>A word on models</h3>
     <p>barec leaves every decision to the model, so it does well only when the model decides well. The Freehand paper
       found this loop beat first-party harnesses with frontier models. With weaker models, the harnesses that decide
       more did better. In <a href="https://arxiv.org/abs/2609.20804">another study</a> a 30B model did 15 points
-      worse on SWE-Bench Verified with bash alone than with a full set of tools, so expect less from a small local
+      worse on SWE-Bench Verified with bash alone than with a full set of tools, so expect less from a small
       model. Use a model with a long context and reliable tool calling.</p>
 
     <h3>Read on</h3>
