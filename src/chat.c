@@ -259,6 +259,14 @@ static void reply_set(Reply *r, cJSON *message, const cJSON *usage, const char *
     r->reasoning = tokens(jobj(usage, "completion_tokens_details"), "reasoning_tokens");
 }
 
+/* One tool call as its deltas arrive. The two strings grow in place and go into call when the reply is complete:
+   arguments can come in thousands of pieces. */
+typedef struct {
+    int index;
+    cJSON *call;
+    sb name, arguments;
+} call_slot;
+
 typedef struct {
     Agent *agent;
     sse_parser sse;
@@ -267,7 +275,8 @@ typedef struct {
     sb raw;                             /* a body that is one JSON document, not a stream */
     sb content, reasoning;
     char *model, *finish;
-    cJSON *calls;                       /* slots, each with its "index" until the end */
+    call_slot *slots;                   /* in the order of their index */
+    int nslots;
     cJSON *usage;
     bool done, started_reasoning;
     char *fail_code, *fail_body;        /* an error chunk inside the stream */
@@ -279,31 +288,59 @@ static int call_index(const cJSON *index, int fallback) {
     return index->valuedouble < 0 ? 0 : index->valuedouble > MAX_CALL_INDEX ? MAX_CALL_INDEX : (int)index->valuedouble;
 }
 
-static cJSON *slot_for(stream *st, int index) {
-    cJSON *slot;
+/* The slot for index, made when it is new; valid until the next call. */
+static call_slot *slot_for(stream *st, int index) {
     int at = 0;
-    cJSON_ArrayForEach(slot, st->calls) {
-        int have = (int)jnum(slot, "index", 0);
-        if (have == index) return slot;
-        if (have > index) break;
-        at++;
-    }
-    slot = cJSON_CreateObject();
-    cJSON_AddNullToObject(slot, "id");
-    cJSON_AddStringToObject(slot, "type", "function");
-    cJSON *fn = cJSON_AddObjectToObject(slot, "function");
-    cJSON_AddStringToObject(fn, "name", "");
-    cJSON_AddStringToObject(fn, "arguments", "");
-    cJSON_AddNumberToObject(slot, "index", index);
-    cJSON_InsertItemInArray(st->calls, at, slot);         /* past the end, this appends */
+    while (at < st->nslots && st->slots[at].index < index) at++;
+    if (at < st->nslots && st->slots[at].index == index) return &st->slots[at];
+    st->slots = xreallocarray(st->slots, (size_t)st->nslots + 1, sizeof *st->slots);
+    call_slot *slot = &st->slots[at];
+    memmove(slot + 1, slot, (size_t)(st->nslots - at) * sizeof *slot);
+    st->nslots++;
+    slot->index = index;
+    slot->call = cJSON_CreateObject();
+    cJSON_AddNullToObject(slot->call, "id");
+    cJSON_AddStringToObject(slot->call, "type", "function");
+    cJSON_AddObjectToObject(slot->call, "function");
+    sb_init(&slot->name);
+    sb_init(&slot->arguments);
     return slot;
 }
 
-static void append_field(cJSON *obj, const char *key, const char *more) {
-    if (!more || !*more) return;
-    char *joined = fmt("%s%s", jstr(obj, key) ? jstr(obj, key) : "", more);
-    jset_str(obj, key, joined);
-    free(joined);
+/* The finished calls as the message's tool_calls; the slots are left without them. */
+static cJSON *take_calls(stream *st) {
+    cJSON *calls = cJSON_CreateArray();
+    for (int i = 0; i < st->nslots; i++) {
+        call_slot *slot = &st->slots[i];
+        cJSON *fn = jobj(slot->call, "function");
+        cJSON_AddStringToObject(fn, "name", slot->name.s);
+        cJSON_AddStringToObject(fn, "arguments", slot->arguments.s);
+        cJSON_AddItemToArray(calls, slot->call);
+        slot->call = NULL;
+    }
+    return calls;
+}
+
+/* One piece of a tool call added to its slot. */
+static void add_call_delta(stream *st, const cJSON *tc) {
+    call_slot *slot = slot_for(st, call_index(jobj(tc, "index"), st->nslots));
+    if (jget_truthy(tc, "id") && jstr(tc, "id")) jset_str(slot->call, "id", jstr(tc, "id"));
+    sb_adds(&slot->name, jstr(jobj(tc, "function"), "name"));
+    sb_adds(&slot->arguments, jstr(jobj(tc, "function"), "arguments"));
+    const cJSON *field;
+    cJSON_ArrayForEach(field, tc) {                 /* vendor fields on a tool call are kept */
+        const char *k = field->string;
+        if (!strcmp(k, "index") || !strcmp(k, "id") || !strcmp(k, "type") || !strcmp(k, "function")
+            || cJSON_IsNull(field))
+            continue;
+        cJSON *have = jobj(slot->call, k);
+        if (cJSON_IsObject(field) && cJSON_IsObject(have)) {
+            const cJSON *sub;
+            cJSON_ArrayForEach(sub, field) jset(have, sub->string, cJSON_Duplicate(sub, true));
+        } else {
+            jset(slot->call, k, cJSON_Duplicate(field, true));
+        }
+    }
 }
 
 /* An error member as the body of a failure, {"error": {...}} whatever shape the server gave it; *code gets its code or
@@ -356,7 +393,7 @@ static void on_event(void *ctx, const char *event, const char *data) {
         cJSON_Delete(st->usage);
         st->usage = cJSON_Duplicate(jobj(chunk, "usage"), true);
     }
-    const cJSON *choice, *tc, *field;
+    const cJSON *choice, *tc;
     cJSON_ArrayForEach(choice, jobj(chunk, "choices")) {
         const cJSON *delta = jobj(choice, "delta");
         const char *piece = jget_truthy(delta, "reasoning_content") ? jstr(delta, "reasoning_content")
@@ -370,25 +407,7 @@ static void on_event(void *ctx, const char *event, const char *data) {
             sb_adds(&st->content, jstr(delta, "content"));
             agent_on_stream(st->agent, STREAM_TEXT, jstr(delta, "content"));
         }
-        cJSON_ArrayForEach(tc, jobj(delta, "tool_calls")) {
-            cJSON *slot = slot_for(st, call_index(jobj(tc, "index"), cJSON_GetArraySize(st->calls)));
-            if (jget_truthy(tc, "id") && jstr(tc, "id")) jset_str(slot, "id", jstr(tc, "id"));
-            append_field(jobj(slot, "function"), "name", jstr(jobj(tc, "function"), "name"));
-            append_field(jobj(slot, "function"), "arguments", jstr(jobj(tc, "function"), "arguments"));
-            cJSON_ArrayForEach(field, tc) {                 /* vendor fields on a tool call are kept */
-                const char *k = field->string;
-                if (!strcmp(k, "index") || !strcmp(k, "id") || !strcmp(k, "type") || !strcmp(k, "function")
-                    || cJSON_IsNull(field))
-                    continue;
-                cJSON *have = jobj(slot, k);
-                if (cJSON_IsObject(field) && cJSON_IsObject(have)) {
-                    const cJSON *sub;
-                    cJSON_ArrayForEach(sub, field) jset(have, sub->string, cJSON_Duplicate(sub, true));
-                } else {
-                    jset(slot, k, cJSON_Duplicate(field, true));
-                }
-            }
-        }
+        cJSON_ArrayForEach(tc, jobj(delta, "tool_calls")) add_call_delta(st, tc);
         if (jget_truthy(choice, "finish_reason") && jstr(choice, "finish_reason")) {
             free(st->finish);
             st->finish = xstrdup(jstr(choice, "finish_reason"));
@@ -427,17 +446,15 @@ static void stream_reply(stream *st, Reply *out) {
     Agent *a = st->agent;
     if (st->started_reasoning) agent_on_stream(a, STREAM_REASONING_END, NULL);
     agent_on_stream(a, STREAM_END, NULL);
-    bool calls = cJSON_GetArraySize(st->calls) > 0;
+    bool calls = st->nslots > 0;
     cJSON *msg = cJSON_CreateObject();
     cJSON_AddStringToObject(msg, "role", "assistant");
     if (st->content.len || calls) cJSON_AddStringToObject(msg, "content", st->content.s);
     else cJSON_AddNullToObject(msg, "content");
     if (calls) {
-        cJSON *slot;
-        cJSON_ArrayForEach(slot, st->calls) cJSON_DeleteItemFromObjectCaseSensitive(slot, "index");
-        name_calls(st->calls);
-        cJSON_AddItemToObject(msg, "tool_calls", st->calls);
-        st->calls = NULL;
+        cJSON *list = take_calls(st);
+        name_calls(list);
+        cJSON_AddItemToObject(msg, "tool_calls", list);
     }
     if (st->reasoning.len) cJSON_AddStringToObject(msg, "reasoning_content", st->reasoning.s);
     reply_set(out, msg, st->usage, st->model, st->finish);
@@ -484,7 +501,6 @@ static void send_once(Agent *a, const char *token, CallResult *out, bool *retry_
     sb_init(&st.raw);
     sb_init(&st.content);
     sb_init(&st.reasoning);
-    st.calls = cJSON_CreateArray();
     double idle = jnum(cfg, "stream_idle_timeout_ms", 300000) / 1000;
     http_request req = {.url = url, .headers = headers, .body = raw, .cancellable = true,
                         .idle_timeout_s = idle < 0.001 ? 0.001 : idle, .on_data = on_data, .ctx = &st};
@@ -571,7 +587,12 @@ static void send_once(Agent *a, const char *token, CallResult *out, bool *retry_
     free(st.finish);
     free(st.fail_code);
     free(st.fail_body);
-    cJSON_Delete(st.calls);
+    for (int i = 0; i < st.nslots; i++) {
+        cJSON_Delete(st.slots[i].call);
+        sb_free(&st.slots[i].name);
+        sb_free(&st.slots[i].arguments);
+    }
+    free(st.slots);
     cJSON_Delete(st.usage);
     http_result_free(&res);
 }
