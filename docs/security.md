@@ -28,7 +28,7 @@ boundary around barec, and inside it every decision is the model's.
   `api_key_env` names. Any other secret in your environment is readable by the model's commands: start barec with
   `env -u NAME barec` (or a clean `env -i`) to leave it out.
 - **The key goes to one address.** A key is read from the variable `api_key_env` names and sent only to `api_base`
-  (requests, `/models` and `/props`). Without `api_key_env` no key is sent anywhere. barec stores no credentials:
+  (requests and `/models`). Without `api_key_env` no key is sent anywhere. barec stores no credentials:
   there is no sign-in and no `auth.json`.
 - **Local files.** barec's state folder (`~/.local/state/barec`) is private to you (mode 0700). Sessions in `sessions/`
   there are plain text and contain everything the model is sent, including any secret a command printed; commands run

@@ -43,11 +43,10 @@ cJSON *new_config(const char *cwd, bool interactive, const cJSON *overrides) {
         /* Ask the server which model to use once, when the session starts. */
         const char *base = jstr(c, "api_base");
         char *key = config_api_key(c, NULL), *model = base ? probe_first_model(base, key) : NULL;
-        jset_str(c, "model", model ? model : "local");
+        jset_str(c, "model", model ? model : "default");
         free(key);
         free(model);
     }
-    fill_from_server(c);
     /* A window smaller than the default limit (in characters, ~4 per token) would fill with one command's output.
        Decided here, into the session's config, so a resumed session behaves as it started; a set value wins. */
     double window = jnum(c, "context_window", 0);
@@ -258,7 +257,8 @@ char *session_create(const char *cwd, bool interactive, const cJSON *overrides, 
     char *text = json_dump(config, JF_INDENT), *raw = fmt("%s\n", text);
     cJSON *state = session_identity(cwd, interactive, project);
     char *d = NULL;
-    if (write_bytes(tmp, "config.json", raw, strlen(raw), error) == 0 && state_save(tmp, state, error) == 0)
+    if (!jget_truthy(config, "api_base")) *error = xstrdup(NO_SERVER);
+    if (!*error && write_bytes(tmp, "config.json", raw, strlen(raw), error) == 0 && state_save(tmp, state, error) == 0)
         d = publish(tmp, sid, error);
     else {
         rm_rf(tmp);

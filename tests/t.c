@@ -965,7 +965,7 @@ static void isolate(const char *folder) {
     }
 }
 
-/* barec runs commands with `bash -lc`, and what the machine's login files print (NixOS's /etc/bash_logout clears the
+/* barec runs commands with `bash -lc`, and what the machine's login files print (an /etc/bash_logout that clears the
    terminal's title) would end up in the tool results. So the first bash on PATH is one that drops the -l: --noprofile
    would still read the logout files. BASH_ENV is the one file a bash that is not a login shell reads. */
 static void plain_bash(const char *base) {

@@ -51,16 +51,10 @@ part of barec's tests.
 
 ## Reaching the model server
 
-Inside a container, `localhost` is the container, not your machine, so a model server running on your machine needs
-one of these:
-
-- **Linux, host network:** `--network host` lets the container use your machine's `localhost`, so the default
-  address works. It also lets commands in the container reach every other service listening on your machine's
-  loopback, which is a hole in the boundary above.
-- **Docker Desktop (macOS, Windows), or Linux with `--add-host=host.docker.internal:host-gateway`:** pass
-  `--api-base http://host.docker.internal:8080/v1` (`:11434` for Ollama, `:1234` for LM Studio). The server must
-  then listen on an address the container can reach, not only on 127.0.0.1 (for llama.cpp, `llama-server --host
-  0.0.0.0 ...`), which also exposes it to your network unless a firewall stops that.
+The container reaches a server on the network as your machine does. Name it in `/barec-home/config.json`, or with
+`--api-base` and `--model` on every run. Inside a container `localhost` is the container: for a server that listens on
+your machine's own `localhost`, add `--network host` (Linux), which also lets commands in the container reach every other
+service listening there, a hole in the boundary above.
 
 When the server wants a key, pass the variable and name it: `-e MY_KEY ... barec --api-key-env MY_KEY`.
 
@@ -69,9 +63,11 @@ When the server wants a key, pass the variable and name it: `-e MY_KEY ... barec
 Everything after the image name goes to `barec`:
 
 ```bash
-docker run --rm -it --network host -v "$PWD":/work -v barec-home:/barec-home barec        # a session
-docker run --rm -it --network host -v "$PWD":/work -v barec-home:/barec-home barec -c     # continue it
-docker run --rm --network host -v "$PWD":/work -v barec-home:/barec-home barec -p "fix the failing test"
+in_box() { docker run --rm -e EXAMPLE_API_KEY -v "$PWD":/work -v barec-home:/barec-home "$@"; }
+server="--api-base https://api.example.com/v1 --api-key-env EXAMPLE_API_KEY --model MODEL"
+in_box -it barec $server                            # a session
+in_box -it barec -c                                 # continue it, with the server it started with
+in_box barec $server -p "fix the failing test"
 ```
 
 The sessions, the folder's trust answer stay in the `barec-home` volume between runs. A

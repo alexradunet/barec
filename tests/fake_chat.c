@@ -26,7 +26,6 @@ struct fake_chat {
     cJSON *usage;                   /* NULL: the default, which counts the request */
     cJSON *models;                  /* ids */
     char shape[16];
-    int n_ctx;
     cJSON *requests, *headers;      /* POST bodies and their headers */
     strlist post_paths, gets;
 };
@@ -265,10 +264,6 @@ static void answer_get(fake_chat *f, int fd, const char *path) {
                 cJSON_AddItemToObject(out, "data", list);
             }
         }
-    } else if (!strcmp(path, "/props") && f->n_ctx) {
-        char *text = fmt("{\"default_generation_settings\": {\"n_ctx\": %d}}", f->n_ctx);
-        out = cJSON_Parse(text);
-        free(text);
     }
     pthread_mutex_unlock(&f->lock);
     if (out) {
@@ -366,7 +361,12 @@ static void *accept_loop(void *arg) {
         f->busy++;
         pthread_mutex_unlock(&f->lock);
         pthread_t t;
-        if (pthread_create(&t, NULL, serve, c) != 0) {
+        pthread_attr_t attr;                        /* musl gives a thread 128 KB, too little for a fake_fn */
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, 8 << 20);
+        int failed = pthread_create(&t, &attr, serve, c);
+        pthread_attr_destroy(&attr);
+        if (failed) {
             close(fd);
             free(c);
             pthread_mutex_lock(&f->lock);
@@ -388,7 +388,6 @@ fake_chat *fake_start(const char *const *script) {
     for (const char *const *s = script; *s; s++) cJSON_AddItemToArray(f->script, J(*s));
     f->models = J("['test-model']");
     strcpy(f->shape, "data");
-    f->n_ctx = 8192;
     f->requests = cJSON_CreateArray();
     f->headers = cJSON_CreateArray();
     f->listener = socket(AF_INET, SOCK_STREAM, 0);
@@ -464,10 +463,6 @@ void fake_models(fake_chat *f, const char *shape, const char *const *ids) {
     f->models = cJSON_CreateArray();
     for (const char *const *id = ids; *id; id++) cJSON_AddItemToArray(f->models, cJSON_CreateString(*id));
     pthread_mutex_unlock(&f->lock);
-}
-
-void fake_n_ctx(fake_chat *f, int n_ctx) {
-    f->n_ctx = n_ctx;
 }
 
 const char *fake_url(fake_chat *f) {

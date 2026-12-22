@@ -132,9 +132,9 @@ script.
 
 ### Hosted agent platforms
 
-barec talks to one kind of model server: an OpenAI-compatible Chat Completions endpoint, local or hosted (for example
-llama.cpp's `llama-server`, Ollama, LM Studio, or a hosted provider). It does not integrate with hosted agent platforms.
-It asks the server for its model once per session and, when the context window is not configured, asks llama.cpp for it.
+barec talks to one kind of model server: an OpenAI-compatible Chat Completions endpoint. It has no code for a
+particular server or provider, and does not integrate with hosted agent platforms. It asks the server for its model once
+per session, when none is configured.
 
 ### A rich terminal display
 

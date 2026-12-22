@@ -221,7 +221,7 @@ static const char USAGE[] =
     "  --resume SESSION     resume a session by ID (prefix)\n"
     "  --fork               with --resume or -c: go on in a copy of the session, leaving it as it was\n"
     "  --model MODEL        model for this session\n"
-    "  --api-base URL       address of the OpenAI-compatible server (default http://localhost:8080/v1)\n"
+    "  --api-base URL       address of the OpenAI-compatible server, with its /v1\n"
     "  --api-key-env NAME   environment variable that holds the API key, when the server wants one\n"
     "  --effort LEVEL       reasoning effort of each request (none, low, medium, high, ...; unset: none sent)\n"
     "  --version            print the version\n";

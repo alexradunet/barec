@@ -719,7 +719,7 @@ char *status_text(Agent *a) {
     char *k_out = kfmt((double)meta_int(a, "output_tokens"));
     char *used = window > 0 ? fmt("%s/%s (%.0f%%)", k_last, k_win, 100 * last / window) : xstrdup(k_last);
     const char *model = jstr(a->cfg, "model") ? jstr(a->cfg, "model") : "";
-    if (model[0] == '/') model = path_base(model);      /* a model file a local server was started with */
+    if (model[0] == '/') model = path_base(model);      /* a server may name its model by its file */
     char *out = fmt("%s \xc2\xb7 context %s \xc2\xb7 session in %s%s out %s", model, used, k_in, cached, k_out);
     free(cached);
     free(k_last);

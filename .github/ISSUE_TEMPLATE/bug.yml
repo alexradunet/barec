@@ -19,7 +19,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. barec --api-base http://localhost:8080/v1
+        1. barec --api-base https://api.example.com/v1
         2. ...
     validations:
       required: true
@@ -41,7 +41,7 @@ body:
     id: model
     attributes:
       label: Model server and model
-      placeholder: llama.cpp llama-server b5000, Qwen3-32B-Q4_K_M
+      placeholder: the provider or server and its version, and the model name
   - type: textarea
     id: logs
     attributes:

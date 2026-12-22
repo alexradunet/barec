@@ -63,7 +63,9 @@ static const char *last_user(const cJSON *body) {
 TEST(a_conversation) {
     fake_chat *srv = FAKE("{'content': 'Looking now.', 'tool_calls': [['bash', {'command': 'echo from-bash'}]]}",
                           "{'content': 'It says hi.'}", "{'content': 'Second answer.'}");
-    trust_with(t_tmp(), srv);
+    char *more = fmt("{'api_base': '%s', 'context_window': 8192}", fake_base(srv));
+    t_trust(t_tmp(), more);
+    free(more);
     t_term *t = in(NULL, NULL);
     char *banner = fmt("barec %s \xc2\xb7 test-model \xc2\xb7 %s", BAREC_VERSION, t_tmp());
     t_expect(t, banner, 0);
@@ -114,13 +116,14 @@ TEST(a_conversation) {
 
 TEST(a_small_window_is_noted_once_and_a_large_one_not) {
     static const struct {
-        int n_ctx;
+        const char *window;
         bool noted;
-    } cases[] = {{8192, true}, {131072, false}, {0, false}};
+    } cases[] = {{"8192", true}, {"131072", false}, {"null", false}};
     for (int i = 0; i < 3; i++) {
         fake_chat *srv = FAKE_EMPTY();
-        fake_n_ctx(srv, cases[i].n_ctx);
-        trust_with(t_tmp(), srv);
+        char *more = fmt("{'api_base': '%s', 'context_window': %s}", fake_base(srv), cases[i].window);
+        t_trust(t_tmp(), more);
+        free(more);
         t_term *t = in(NULL, NULL);
         char *shown = t_expect(t, "> ", 0);
         EXPECT(cases[i].noted == (strstr(shown, "context window 8,192 tokens: barec is meant for 128k or more") != 0));
@@ -951,9 +954,9 @@ TEST(an_explicit_theme_skips_the_query) {
     fake_stop(srv);
 }
 
-TEST(nixos_display_defaults_and_user_overrides_reach_the_renderer) {
+TEST(display_defaults_and_user_overrides_reach_the_renderer) {
     fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'true'}]]}", "{'content': 'Ok.'}");
-    char *defaults = t_path("nixos-display.json");
+    char *defaults = t_path("display-defaults.json");
     t_write(defaults, "{\"theme\":\"dark\",\"colors\":{\"reply\":\"31\",\"tool\":\"32\"}}");
     char *more = fmt("{'api_base': '%s', 'display': {'colors': {'reply': '35'}}}", fake_base(srv));
     t_trust(t_tmp(), more);
@@ -965,7 +968,7 @@ TEST(nixos_display_defaults_and_user_overrides_reach_the_renderer) {
     EXPECT_INT_EQ(osc_query_count(t), 0);           /* the inherited explicit dark theme skips OSC */
     t_line(t, "hello");
     t_expect(t, "Ok.", 2);
-    EXPECT_CONTAINS(t_term_raw(t), "\033[1;32m[bash]"); /* tool inherits the NixOS default */
+    EXPECT_CONTAINS(t_term_raw(t), "\033[1;32m[bash]"); /* tool inherits the default */
     EXPECT_CONTAINS(t_term_raw(t), "\033[0;35mOk.");   /* reply wins in user JSON */
     leave(t);
     free(env);

@@ -587,7 +587,6 @@ TEST(a_session_an_earlier_barec_wrote_is_named_and_left_alone) {
 TEST(models) {
     fake_chat *srv = FAKE_EMPTY();
     fake_models(srv, "data", (const char *const[]){"alpha", "beta", NULL});
-    EXPECT_STR_EQ(jstr(default_config(), "api_base"), "http://localhost:8080/v1");
     t_result r = BAREC("--api-base", t_closed_base(), "models");
     EXPECT_EXIT(r, 1);
     EXPECT_STR_EQ(r.out, "");

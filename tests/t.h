@@ -173,7 +173,7 @@ char *t_make_session(const char *api_base, const char *more);
 int t_agent_run(const char *session, const char *task);
 
 /* ---- the fake model service (fake_chat.c) ---------------------------------------------------------------------- */
-/* A scripted OpenAI-compatible server on 127.0.0.1, also a local llama.cpp server: GET <base>/models and GET /props.
+/* A scripted OpenAI-compatible server on 127.0.0.1, which also answers GET <base>/models.
    Script entries are JSON (J() notation), one per POST in order:
      {'content': s, 'tool_calls': [[name, args, extra?]], 'reasoning': s, 'reasoning_details': [...], 'finish': s}
                                        streamed; args an object, or a string sent as it is
@@ -191,7 +191,6 @@ void fake_stop(fake_chat *f);
 void fake_on(fake_chat *f, int k, fake_fn fn, void *ctx);          /* entry k comes from fn */
 void fake_usage(fake_chat *f, const char *usage);                  /* J() text, replacing the default */
 void fake_models(fake_chat *f, const char *shape, const char *const *ids);  /* "data", "models" or "list" */
-void fake_n_ctx(fake_chat *f, int n_ctx);                          /* 0: no /props */
 const char *fake_url(fake_chat *f);                                /* http://127.0.0.1:PORT */
 const char *fake_base(fake_chat *f);                               /* ...:PORT/v1 */
 int fake_count(fake_chat *f);                                      /* POSTs received so far */

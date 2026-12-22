@@ -45,6 +45,11 @@ static int cli_models(int argc, char **argv, const cJSON *overrides) {
     strlist ids = {0};
     char *error = NULL;
     int rc = 0;
+    if (!jget_truthy(cfg, "api_base")) {
+        fprintf(stderr, "barec: %s\n", NO_SERVER);
+        cJSON_Delete(cfg);
+        return EXIT_ERROR;
+    }
     char *key = config_api_key(cfg, &error);
     if (error || !fetch_models(jstr(cfg, "api_base"), key, 10, &ids, &error)) {
         fprintf(stderr, "Could not list the models at %s: %s\n", jstr(cfg, "api_base"), error ? error : "no answer");

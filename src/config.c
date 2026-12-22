@@ -348,8 +348,8 @@ fail:
    def is the default as text (NULL: null); workdir's is replaced by the folder barec runs in. */
 const Setting SETTINGS[] = {
     /* key                          type     default                     user   flag             fixed */
-    {"model",                       ST_STR,  "local",                    true,  "--model",       false},
-    {"api_base",                    ST_STR,  "http://localhost:8080/v1", true,  "--api-base",    true},
+    {"model",                       ST_STR,  "default",                  true,  "--model",       false},
+    {"api_base",                    ST_STR,  NULL,                       true,  "--api-base",    true},
     {"api_key_env",                 ST_STR,  NULL,                       true,  "--api-key-env", true},
     {"stream",                      ST_BOOL, "true",                     false, NULL,            false},
     {"max_output_tokens",           ST_NUM,  NULL,                       true,  NULL,            false},
@@ -526,29 +526,6 @@ char *api_url(const char *api_base, const char *path) {
     return url;
 }
 
-char *base_url_root(const char *api_base) {
-    char *base = api_url(api_base, "");
-    if (ends_with(base, "/v1")) base[strlen(base) - 3] = 0;
-    return base;
-}
-
-/* llama.cpp's /props says how large a context it was started with; other servers answer 404 and the config's value
-   stands. Asked once, when a session starts, and only when context_window is not set. A probe that fails is not an
-   error: the window is just unknown. */
-void fill_from_server(cJSON *cfg) {
-    const char *base = jstr(cfg, "api_base");
-    if (!base || jget_truthy(cfg, "context_window")) return;
-    char *root = base_url_root(base), *url = fmt("%s/props", root);
-    char *key = config_api_key(cfg, NULL);
-    cJSON *props = http_get_json(url, key, 2.0, NULL);
-    free(key);
-    double n = jnum(jobj(props, "default_generation_settings"), "n_ctx", 0);
-    cJSON_Delete(props);
-    free(url);
-    free(root);
-    jset(cfg, "context_window", n > 0 ? cJSON_CreateNumber(n) : cJSON_CreateNull());
-}
-
 /* What barec tells the person, never the model, about a context window below the recommended size; NULL when it is
    large enough or not known. */
 char *window_warning(const cJSON *cfg) {
@@ -560,7 +537,7 @@ char *window_warning(const cJSON *cfg) {
     return text;
 }
 
-/* OpenAI-style servers answer {"data": [...]}; llama.cpp and Ollama also answer a bare array or {"models": [...]},
+/* The API answers {"data": [...]}; some servers answer a bare array or {"models": [...]} instead,
    whose rows may carry "name" or "model" instead of "id". */
 bool fetch_models(const char *api_base, const char *key, double timeout_s, strlist *ids, char **error) {
     char *url = api_url(api_base, "/models");

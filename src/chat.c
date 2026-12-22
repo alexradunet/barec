@@ -1,4 +1,4 @@
-/* OpenAI-compatible Chat Completions against the configured server, local or hosted. The transcript is
+/* OpenAI-compatible Chat Completions against the configured server. The transcript is
    the `messages` list without the system message, which comes from prompt.md. */
 #include "barec.h"
 
@@ -118,7 +118,7 @@ int chat_strip_images(cJSON *items) {
     return removed;
 }
 
-/* llama.cpp and LM Studio send reasoning_content, Ollama reasoning. */
+/* The API does not name this field; servers send it as one or the other. */
 static const char *const REASONING_KEYS[] = {"reasoning_content", "reasoning"};
 
 int chat_strip_reasoning(cJSON *items) {
@@ -173,15 +173,8 @@ static void normalize_parts(cJSON *message) {
     }
 }
 
-/* The reasoning effort, as the one top-level field Ollama and llama.cpp take. Checked 2026-12-18 against upstream:
-   - Ollama, docs.ollama.com/api/openai-compatibility: /v1/chat/completions takes `reasoning_effort` (and
-     `reasoning.effort`); the levels are the model's own (see /api/show), "none" turns thinking off, and aliases such
-     as "xhigh" are mapped. `think` is listed only for /v1/responses, so it is not sent.
-   - llama.cpp, tools/server/README.md (master): `reasoning_effort` per request; "none" disables thinking, any other
-     value is handed to the chat template. `chat_template_kwargs` stays generic, so nothing is sent through it;
-     `request_extra` can add it for a template that wants `enable_thinking`.
-   Both take the same field. Unverified: the llama.cpp release that added it (older
-   builds ignore the field). The value is passed through unchecked: the server is the judge of its levels. */
+/* The reasoning effort, as the API's top-level `reasoning_effort` field. The value is passed through unchecked: the
+   server is the judge of its levels. `request_extra` can add what a server wants under another name. */
 static void effort_fields(cJSON *body, const cJSON *cfg) {
     const char *level = jstr(cfg, "reasoning_effort");
     if (level && *level) jset_str(body, "reasoning_effort", level);

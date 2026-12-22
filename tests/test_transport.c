@@ -181,6 +181,7 @@ TEST(out_of_range_numbers_from_the_server_are_kept_in_range) {
                           "\\\"echo second\\\"}'}}]}}]}, {'choices': [{'index': 0, 'delta': {}, 'finish_reason': "
                           "'tool_calls'}]}, {'choices': [], 'usage': {'prompt_tokens': 1e300, 'completion_tokens': "
                           "-4}}, '[DONE]']}", "{'content': 'ok'}");
+    t_settings("{'context_window': 8192}");
     EXPECT_EXIT(ONE(srv, "do it"), 0);
     EXPECT_STR_EQ(t_tool_firsts(fake_request(srv, 1)), "first\n---\nsecond");
     const cJSON *sent = fake_request(srv, 1);
@@ -342,16 +343,13 @@ TEST(another_model_is_not_sent_its_reasoning) {
 }
 
 TEST(a_wrong_value_in_config_json_is_not_called_invalid_json) {
-    /* A rejected config.json leaves the defaults, whose api_base is localhost:8080: the proxy keeps that request on
-       the fake server, and the note is checked in the saved transcript, which has it whatever the call did. */
+    /* A rejected config.json leaves the defaults, which name no server: nothing is sent, and the note is in the saved
+       transcript all the same. */
     fake_chat *srv = FAKE("{'content': 'ok'}");
     char *h = t_make_session(fake_base(srv), NULL), *cfg = path_join(h, "config.json");
     t_write(cfg, "[1]");
-    setenv("http_proxy", fake_url(srv), 1);
-    setenv("HTTP_PROXY", fake_url(srv), 1);
-    setenv("no_proxy", "", 1);
-    setenv("NO_PROXY", "", 1);
-    t_agent_run(h, TASK);
+    EXPECT_INT_EQ(t_agent_run(h, TASK), 1);
+    EXPECT_INT_EQ(fake_count(srv), 0);
     char *texts = t_dump(t_transcript(h));
     EXPECT_CONTAINS(texts, "[harness] config.json could not be used (config.json must be a JSON object); the previous "
                            "settings stay in effect.");

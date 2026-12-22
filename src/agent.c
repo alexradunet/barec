@@ -595,7 +595,7 @@ static char *shown_url(const char *url) {
 static void nothing_listening(Agent *a, ModelError *e) {
     char *url = shown_url(jstr(a->cfg, "api_base")), *netloc = url_netloc(url);
     char *text = fmt("nothing is listening at %s (the connection was refused). That address is on this machine: "
-                     "start the server there (llama-server, or Ollama), or point api_base at the right port", netloc);
+                     "start the server there, or point api_base at the right port", netloc);
     model_error_free(e);
     model_error(e, 0, text);
     free(text);
@@ -605,6 +605,11 @@ static void nothing_listening(Agent *a, ModelError *e) {
 
 /* 0 with *reply; 1 with *err; -1 when the person stopped the turn. */
 static int call_model(Agent *a, Reply *reply, ModelError *err) {
+    if (!jget_truthy(a->cfg, "api_base")) {         /* a session's config.json that was edited, or cannot be used */
+        model_error_free(err);
+        model_error(err, 0, NO_SERVER);
+        return 1;
+    }
     int limit = max_retries(a);
     double waited = 0;
     CallResult r = {0};

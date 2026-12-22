@@ -11,7 +11,7 @@ barec -p "fix the failing test"   # headless: activity on stderr, the final repl
 barec -p "..." --json  # headless with its events, one JSON object per line, on stdout
 barec -c -p "and now the tests"   # headless: the next message of the last session here (--resume ID for another)
 git diff | barec -p -  # headless: the task is read from standard input
-barec --model qwen3-coder --api-base http://localhost:11434/v1    # another server or model for this session
+barec --model NAME --api-base https://api.example.com/v1    # another server or model for this session
 barec -c --model NAME --effort high   # go on in the last session here with another model and effort
 barec models           # the models the server lists
 barec skills           # the skills a session here is told about
@@ -27,28 +27,21 @@ the version.
 ## The model server
 
 barec talks to one kind of service: an OpenAI-compatible Chat Completions server (`POST <api_base>/chat/completions`
-with tools and streaming). It can run on your own machine or be hosted. For example, with local servers:
+with tools and streaming). There is no default: set `--api-base` to the server's `/v1` address and `--model` to its
+name for the model, or put them in `~/.config/barec/config.json` as `api_base` and `model`:
 
 ```bash
-llama-server -m MODEL.gguf --jinja                    # llama.cpp: barec's default address, http://localhost:8080/v1
-barec
-
-ollama serve                                          # Ollama
-barec --api-base http://localhost:11434/v1 --model qwen3-coder
-
-barec --api-base http://localhost:1234/v1          # LM Studio's server
+barec --api-base https://api.example.com/v1 --api-key-env EXAMPLE_API_KEY --model MODEL
 ```
 
-For a hosted provider, set `--api-base` to its OpenAI-compatible `/v1` endpoint and `--model` to its model name.
 Authentication is optional. When the server wants a key, put it in an environment variable and name the variable:
 `--api-key-env MY_KEY` (or `"api_key_env": "MY_KEY"` in `~/.config/barec/config.json`). The key is sent as
 `Authorization: Bearer ...` to that address only; without `api_key_env` no key is sent. The model's commands inherit
 your environment without that variable.
 
 When a new session starts without a model named (`--model` or `"model"` in config.json), barec asks the server's
-`/models` once and takes the first model it lists, or `local` if there is no answer. It also asks llama.cpp's
-`/props` for the context size the server was started with, but only when `context_window` is not set; other servers
-do not answer that, and the context window is then unknown unless you set `context_window` in config.json. The window is only shown (status line, `/status`);
+`/models` once and takes the first model it lists, or sends `default` if there is no answer. The API does not report
+the context window: it is unknown unless you set `context_window` in config.json. The window is only shown (status line, `/status`);
 nothing is done automatically when the context fills up: a request the server refuses as too long ends the turn
 with "the context no longer fits the model's window", and the model, or you with `/edit`, shortens the
 transcript.
@@ -58,8 +51,8 @@ A session keeps the `api_base` and `api_key_env` it was started with: on a resum
 inside a session to change them: leave it and start it again, `barec -c --model NAME --effort high`. To make a
 model or effort your default, set `model` or `reasoning_effort` in `~/.config/barec/config.json`.
 
-The model needs to call tools reliably; with llama.cpp that usually means `--jinja` and a model with a tool-calling
-chat template. To see that a server works, list its models and run one small task in an empty folder:
+The model needs to call tools reliably. To see that a server works, list its models and run one small task in an empty
+folder:
 
 ```bash
 barec models
@@ -93,7 +86,7 @@ line until something is shown; after 10 seconds it counts them. Escape sequences
 passed to the terminal. 256 colors are used when `TERM` says `256color` or `COLORTERM` is set. In `auto` mode an
 interactive startup asks the terminal its background once with OSC 11, then falls back to `COLORFGBG` and the
 built-in default; explicit `dark` and `light` modes skip the query. Reply, prompt, Markdown, diff and command colors
-are configurable globally in `config.json` and through `programs.barec.display` on NixOS, without entering session
+are configurable globally in `config.json`, without entering session
 or model configuration ([display settings](config.md#global-display-settings)).
 
 | Key | What it does |

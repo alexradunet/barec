@@ -47,7 +47,7 @@ TEST(install_replaces_a_running_binary) {
     EXPECT_INT_EQ(RUN(NULL, bin, "--version").status, 0);
 }
 
-/* env's PATH is the tests' own behind the stubs: cc and uname are not in /usr/bin everywhere (NixOS). */
+/* env's PATH is the tests' own behind the stubs: cc and uname are not in /usr/bin everywhere. */
 static t_result install_sh(const char *script, size_t len, const char *cwd, const char *const *env) {
     t_opts opts = {.cwd = cwd, .input = script, .input_len = len, .env = env, .clean_env = true};
     return RUN(&opts, "/bin/sh");

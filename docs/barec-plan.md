@@ -22,7 +22,7 @@ Some of what the phases added or kept was removed later. The text below is left 
 | Compaction | None, neither automatic nor typed. |
 | File checkpoints, `/undo`, `/diff` | Removed; use git. |
 | Compatibility with the Python Freehand | Dropped. The C program becomes the reference for its own fixtures. |
-| Model services | OpenAI-compatible Chat Completions servers, local or hosted, detected once per session. |
+| Model services | OpenAI-compatible Chat Completions servers. |
 | Terminal | The scrolling readline prompt; `fzf`, `$EDITOR` and `$PAGER` are run, not linked. |
 | Kept | Skills, the call trace and `trace` command, Markdown export, `doctor`, `check`. |
 | Sessions | A directory each: `config.json`, `transcript.json`, `journal.jsonl` and command outputs. |
@@ -113,7 +113,7 @@ These changes do not alter what the model sees:
   - starting a child process
   - reading `transcript.json`
   - choosing the session to open
-  - reading the `/models` list (this also fixes Ollama's list in `/model` and in the model chosen for a new session)
+  - reading the `/models` list (this also fixes the list in `/model` and in the model chosen for a new session)
   - the `TMPDIR`, editor and trailing-slash fallbacks
 - Sessions shrink to `config.json`, `transcript.json`, `journal.jsonl` and `outputs/`, and `--json` streams the
   journal's records.
@@ -121,8 +121,8 @@ These changes do not alter what the model sees:
 
 ### 4. Add
 
-Done. Exit statuses, `/props` detection, `--effort`, `@path` with `fzf`, the notice and `/context` in `$PAGER`.
-Of these, `fzf`, the notice and `/context` were removed later.
+Done. Exit statuses, server detection, `--effort`, `@path` with `fzf`, the notice and `/context` in `$PAGER`.
+Of these, `fzf`, the notice, `/context` and server detection were removed later.
 
 Each item comes with tests against the fake server:
 
@@ -131,12 +131,12 @@ Each item comes with tests against the fake server:
   - 1 on an error
   - 2 when the run stops at a limit (`max_turns`, a full context)
   - 130 when interrupted
-- **Server detection:** reduced to llama.cpp's `/props`, asked only when `context_window` is not set. Detecting the
-  kind of server (Ollama's `/api/version`) was dropped: every server takes the same top-level `reasoning_effort`, so
+- **Server detection:** reduced to asking the context window, only when `context_window` is not set. Detecting the
+  kind of server was dropped: every server takes the same top-level `reasoning_effort`, so
   the kind was only displayed, and the probe cost up to 2 s a session and sent the API key to one more address.
 - **Reasoning effort:**
   - Set with `--effort` or `/effort`; unset by default, which sends nothing.
-  - One top-level `reasoning_effort` field for every server (checked against current llama.cpp and Ollama).
+  - One top-level `reasoning_effort` field for every server.
   - `request_extra` still wins.
 - **`@path` mentions:** stay as text the model reads. A key runs `fzf` when it is installed.
 - **A notice when a turn ends:** a terminal bell, or OSC 9 where the terminal supports it.
@@ -157,5 +157,5 @@ Done. The README, usage, config, philosophy and changelog describe barec.
 
 ## Known issues
 
-None known. Fixed since: `/model` reads Ollama's list (one `fetch_models`), `tool_output_max_chars` is a user
+None known. Fixed since: `/model` reads every shape of list (one `fetch_models`), `tool_output_max_chars` is a user
 setting, and its default follows a small context window.

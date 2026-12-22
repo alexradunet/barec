@@ -37,7 +37,7 @@ This is the default: commands do whatever you can do. A few habits narrow it wit
 
 A second account on the same machine is the simplest boundary that holds: no image, no runtime, no new program. The
 kernel keeps the model out of your home directory, so your SSH keys, cloud credentials, browser profiles and other
-repositories are out of reach, and the model server on `localhost` still works with the default address.
+repositories are out of reach, and it reaches the model server as you do.
 
 Create the account once (Linux; on the BSDs use `adduser`, on macOS add a Standard user in System Settings), and let
 your own account read its home so you can collect the work:
@@ -49,7 +49,8 @@ sudo usermod -aG barec "$USER"     # takes effect at your next login
 ```
 
 Work as that user. `sudo -iu barec` starts a login shell with a fresh environment, so your variables, SSH agent and
-display do not follow you in. It has its own `~/.config/barec` and its own sessions:
+display do not follow you in. It has its own `~/.config/barec`
+(give it a `config.json` that names your model server) and its own sessions:
 
 ```bash
 sudo -iu barec

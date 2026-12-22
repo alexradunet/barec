@@ -96,7 +96,7 @@ void http_perform(const http_request *req, http_result *res) {
     transfer t = {req, res, curl, mono_s(), false, false, false};
     struct curl_slist *headers = NULL;
     for (const char **h = req->headers; h && *h; h++) headers = curl_slist_append(headers, *h);
-    /* curl would wait for a "100 Continue" before sending a larger body; local servers do not all send one */
+    /* curl would wait for a "100 Continue" before sending a larger body; not every server sends one */
     if (req->body) headers = curl_slist_append(headers, "Expect:");
     char errbuf[CURL_ERROR_SIZE] = "";
     curl_easy_setopt(curl, CURLOPT_URL, req->url);
@@ -170,7 +170,7 @@ cJSON *http_get_json(const char *url, const char *bearer, double timeout_s, char
     return out;
 }
 
-/* The seconds form only: local servers send no dates, and the caller caps the wait anyway. */
+/* The seconds form only: servers rarely send dates, and the caller caps the wait anyway. */
 double parse_retry_after(const char *value) {
     if (!value || !*value) return -1;
     char *end;

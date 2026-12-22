@@ -80,26 +80,11 @@ Examples are `34`, `1;35`, `38;5;75` and `38;2;10;20;30`. ANSI colors still foll
 256-color and RGB values are fixed. Invalid values, unknown display keys and unknown roles stop startup rather than
 emitting arbitrary terminal bytes.
 
-On NixOS, the same settings are available declaratively:
-
-```nix
-programs.barec = {
-  enable = true;
-  display = {
-    theme = "auto";
-    colors = {
-      reply = "35";
-      tool = "38;5;185";
-    };
-  };
-};
-```
-
-The module generates display defaults and wraps the package with `BAREC_DISPLAY_DEFAULTS` pointing to them. The
-layering is **built-in palette < NixOS `programs.barec.display` < user `config.json` `display`**. An omitted value
-keeps the lower layer; `null` clears an inherited override (`theme: null` restores `auto`, and `colors: null` clears
-all inherited color overrides). Other user settings, instructions, skills and memory are unaffected. A nonempty
-`BAREC_DISPLAY_DEFAULTS` must be an absolute path; an empty value is unset.
+Whoever installs barec for others can give it display defaults: `BAREC_DISPLAY_DEFAULTS` names a JSON file with such a
+display object. The layering is **built-in palette < `BAREC_DISPLAY_DEFAULTS` < user `config.json` `display`**. An
+omitted value keeps the lower layer; `null` clears an inherited override (`theme: null` restores `auto`, and
+`colors: null` clears all inherited color overrides). A nonempty `BAREC_DISPLAY_DEFAULTS` must be an absolute path; an
+empty value is unset.
 
 ### The defaults of new sessions
 
@@ -108,18 +93,17 @@ the ones you leave out; changing them later does not change sessions that exist.
 session. A value of the wrong type for one of them (a string where a number is expected, say) stops barec at startup with
 the file, the key and the type it wants; `null` leaves a setting at its default.
 
-- `model` (default: the first model the server lists, else `local`): the `model` field of every request.
-- `api_base` (default `http://localhost:8080/v1`): the OpenAI-compatible server, with `/v1`; requests go to
+- `model` (default: the first model the server lists, else `default`): the `model` field of every request.
+- `api_base` (no default; without one no session starts): the OpenAI-compatible server, with `/v1`; requests go to
   `<api_base>/chat/completions`.
 - `api_key_env` (default `null`): the name of the environment variable whose value is sent as
   `Authorization: Bearer`; `null` sends no key. Whitespace around the key is left out, and a key with a line break in it
   is refused.
-- `context_window` (default: what llama.cpp's `/props` reports, else `null`): the model's window in tokens. It is
+- `context_window` (default `null`, not known; the API does not report it): the model's window in tokens. It is
   shown in the status lines and in the message of a turn that no longer fits, and `fold_hint_percent` is a
   share of it; apart from that and the default of
   `tool_output_max_chars` (below), nothing else depends on it. barec is meant for a window of at least 128k
-  (131,072) tokens: start the server with one (llama.cpp `-c 131072`; Ollama `OLLAMA_CONTEXT_LENGTH=131072` or `num_ctx`, as its
-  default is small); a new interactive session says so when the known window is smaller.
+  (131,072) tokens; a new interactive session says so when the known window is smaller.
 - `reasoning_effort` (default `null`, nothing is sent): sent as the top-level `reasoning_effort` field of every
   request. Values: `none`, `low`, `medium`, `high`, or whatever else the server knows (`xhigh`, `max`); barec does not
   check them, and an HTTP 400 that mentions effort ends the turn with the server's message. `--effort LEVEL` sets it
@@ -127,11 +111,7 @@ the file, the key and the type it wants; `null` leaves a setting at its default.
   run, and in an interactive session also the sessions `/resume` and `/fork` switch to. To change it for a session
   you are in, leave and resume it with `--effort`, or edit the session's config.json. `request_extra` overrides it,
   and is where a `chat_template_kwargs` for a template that
-  wants `enable_thinking` belongs. What upstream says, checked 2026-12-18: Ollama
-  (https://docs.ollama.com/api/openai-compatibility) takes `reasoning_effort` on `/v1/chat/completions`, with the
-  model's own levels (`/api/show`) and `none` meaning no thinking (gpt-oss cannot turn it off); `think` is documented
-  only for `/v1/responses`. llama.cpp (tools/server/README.md, https://github.com/ggml-org/llama.cpp) takes
-  `reasoning_effort` per request: `none` disables thinking, other values go to the chat template. Both take the same field. Not verified: the llama.cpp release that added it; older builds ignore it.
+  wants `enable_thinking` belongs.
 - `max_output_tokens` (default `null`, none sent): sent as `max_tokens`.
 - `request_extra` (default none): an object of extra fields for every request body, such as
   `{"temperature": 0.6}`; they win over barec's own.
@@ -153,9 +133,8 @@ the file, the key and the type it wants; `null` leaves a setting at its default.
 - `max_retries` (0–100, default `5`): how many times a failed request is tried again (below).
 - `stream_idle_timeout_ms` (default `300000`): how long a response may send nothing before it counts as broken off.
 
-The model is asked of the server (`GET <api_base>/models`, the first `data[].id`) and the window of llama.cpp
-(`GET <root>/props`, `default_generation_settings.n_ctx`) once, when a session is created, each with a two-second
-limit, and only when the setting is not there.
+The model is asked of the server (`GET <api_base>/models`, the first `data[].id`) once, when a session is created, with
+a two-second limit, and only when `model` is not set.
 
 ### Other keys
 
@@ -204,7 +183,7 @@ keys above it takes the following; they are not read from your config.json, so c
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | where the config and state folders are, when they are absolute paths |
 | `BAREC_HOME` | one folder for config and state together, instead of the two XDG folders |
 | `BAREC_MEMORY_DIR` | the memory folder, when an absolute path (relative or empty: unset); default config `memory/` |
-| `BAREC_DISPLAY_DEFAULTS` | absolute path to a JSON display object, layered below user `display`; set by the NixOS module |
+| `BAREC_DISPLAY_DEFAULTS` | absolute path to a JSON display object, layered below user `display` |
 | `BAREC_AGENTS_FILE` | the global instructions file, when an absolute path (relative or empty: unset); default config `AGENTS.md` |
 | `BAREC_SKILLS_DIR` | global skills folder; absolute path only, else config `skills/` |
 | the variable named by `api_key_env` | the server's API key |

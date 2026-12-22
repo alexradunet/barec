@@ -240,20 +240,20 @@ typedef struct {
     const char *flag;           /* the command-line flag that sets it for one session */
     bool fixed;                 /* a resumed session keeps its own, and ignores the flag */
 } Setting;
+/* Said when api_base is not set: there is no default server. */
+#define NO_SERVER "no model server is set: give its address with --api-base URL, or set api_base in config.json"
 extern const Setting SETTINGS[];                                /* ends with key NULL; see config.c */
 cJSON *setting_default(const Setting *s);                  /* a new value */
 const Setting *setting_for_flag(const char *flag);
 int take_flag(cJSON *overrides, int argc, char **argv, int *i);
 cJSON *default_config(void);
 void drop_fixed_overrides(cJSON *overrides, strlist *flags);
-void fill_from_server(cJSON *cfg);
 char *window_warning(const cJSON *cfg);
 char *git_root(const char *cwd);
 /* The repository root of cwd, or its real path outside one; *here (may be NULL) gets the real path of cwd. */
 char *project_root(const char *cwd, char **here);
 int trust_level(const char *cwd);                               /* 1 trusted, 0 untrusted, -1 not said */
 int set_trust(const char *cwd, bool trusted, char **error);
-char *base_url_root(const char *api_base);                      /* without a trailing /v1 */
 char *probe_first_model(const char *api_base, const char *key);
 /* api_base with any trailing slashes dropped, then path. */
 char *api_url(const char *api_base, const char *path);

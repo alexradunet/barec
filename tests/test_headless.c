@@ -157,6 +157,7 @@ TEST(print_runs_a_task) {
     fake_chat *srv = FAKE("{'content': 'Writing it.', 'tool_calls': [['bash', {'command': 'echo hello > hello.txt && "
                           "cat hello.txt'}]]}", "{'content': 'Created hello.txt.'}");
     t_opts there = {.cwd = work};
+    t_settings("{'context_window': 8192}");
     t_result r = BAREC_IN(&there, "-p", "do it", "--api-base", fake_base(srv));
     EXPECT_EXIT(r, 0);
     char *d = t_last_session(), *hello = path_join(work, "hello.txt");
@@ -181,7 +182,6 @@ TEST(print_runs_a_task) {
     EXPECT(ends_with(task, "</context>\n\ndo it\n"));
     EXPECT_CONTAINS(task, date);
     EXPECT_JSON_EQ(t_tool_results(fake_request(srv, 1)), "['hello\\n[exit 0, 0.0s]']");
-    /* the context window comes from the server's /props */
     EXPECT(starts_with(last_user(fake_request(srv, 1)), "[harness] turn 1 | context 1,000 / 8,192 tokens | total in "
                        "1,000 (cached 800) out 30 | 0.0 min elapsed"));
     cJSON *cfg = read_config(d), *meta = t_state(d);
@@ -220,7 +220,6 @@ TEST(a_reply_cut_off_by_the_token_limit_gets_a_note_and_another_call) {
 
 TEST(no_window_in_the_status_line_when_nothing_says_it) {
     fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'true'}]]}", "{'content': 'ok'}");
-    fake_n_ctx(srv, 0);
     EXPECT_EXIT(ONE(srv, "do it"), 0);
     EXPECT(starts_with(last_user(fake_request(srv, 1)), "[harness] turn 1 | context 1,000 tokens | total in "));
     EXPECT(cJSON_IsNull(cJSON_GetObjectItem(read_config(t_last_session()), "context_window")));
@@ -646,6 +645,7 @@ static const cJSON *last_event(const char *out) {
 TEST(context_overflow_stops_with_its_own_status) {
     fake_chat *srv = FAKE("{'error': 400, 'payload': {'error': {'message': 'the request exceeds the available context "
                           "size', 'type': 'x'}}}");
+    t_settings("{'context_window': 8192}");
     t_result r = ONE(srv, "do it", "--json");
     EXPECT_EXIT(r, 2);
     EXPECT_STR_EQ(jstr(last_event(r.out), "status"), "context_full");
@@ -948,23 +948,31 @@ TEST(a_failing_chdir_is_reported_as_the_shell_would) {
     fake_stop(srv);
 }
 
-TEST(only_props_is_probed_and_stored_as_the_window) {
+TEST(only_the_models_are_asked_of_the_server) {
     fake_chat *srv = FAKE("{'content': 'hi'}");
     EXPECT_EXIT(ONE(srv, "do it"), 0);
-    const strlist *gets = fake_gets(srv);
-    EXPECT(sl_has(gets, "/props") && !sl_has(gets, "/api/version"));
-    cJSON *cfg = read_config(t_last_session());
-    EXPECT(!cJSON_GetObjectItem(cfg, "server"));
-    EXPECT_INT_EQ(jnum(cfg, "context_window", 0), 8192);
+    EXPECT_STR_EQ(sl_join(fake_gets(srv), ","), "/v1/models");
     fake_stop(srv);
 }
 
-TEST(nothing_is_probed_when_the_window_is_configured) {
+TEST(nothing_is_asked_when_the_model_is_configured) {
     fake_chat *srv = FAKE("{'content': 'hi'}");
-    settings_with(srv, "{'model': 'mine', 'context_window': 4096}");
+    settings_with(srv, "{'model': 'mine'}");
     EXPECT_EXIT(BAREC("-p", "hello"), 0);
     EXPECT_INT_EQ(fake_gets(srv)->n, 0);
     fake_stop(srv);
+}
+
+TEST(without_a_server_address_no_session_starts) {
+    t_result r = BAREC("-p", "hello");
+    EXPECT_EXIT(r, 1);
+    EXPECT_STR_EQ(r.out, "");
+    EXPECT_CONTAINS(r.err, "no model server is set: give its address with --api-base URL");
+    EXPECT_EXIT(BAREC("sessions", "--all"), 0);
+    EXPECT_LACKS(BAREC("sessions", "--all").out, "hello");
+    r = BAREC("models");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "no model server is set");
 }
 
 /* ---- reasoning effort ------------------------------------------------------------------------------------------- */
@@ -1051,11 +1059,15 @@ TEST(effort_on_a_resumed_run_applies_to_that_run_only) {
 }
 
 /* ---- the output limit follows a small context window ------------------------------------------------------------ */
-static double output_limit_with(int n_ctx, const char *settings, const char *command, fake_chat **out) {
+static double output_limit_with(int window, const char *settings, const char *command, fake_chat **out) {
     char *script = fmt("{'tool_calls': [['bash', {'command': '%s'}]]}", command);
     fake_chat *srv = FAKE(script, "{'content': 'ok'}");
-    fake_n_ctx(srv, n_ctx);
-    if (settings) t_settings(settings);
+    cJSON *v = J(settings ? settings : "{}");
+    if (window) jset_num(v, "context_window", window);
+    char *text = json_dump(v, 0);
+    t_settings(text);
+    free(text);
+    cJSON_Delete(v);
     EXPECT_EXIT(ONE(srv, "do it"), 0);
     *out = srv;
     return jnum(read_config(t_last_session()), "tool_output_max_chars", -1);
@@ -1205,7 +1217,6 @@ TEST(a_hint_from_the_last_answer_waits_for_the_next_message) {
 
 TEST(without_a_known_window_nothing_is_suggested) {
     fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'true'}]]}", "{'content': 'ok'}");
-    fake_n_ctx(srv, 0);
     fake_usage(srv, "{'prompt_tokens': 900000, 'completion_tokens': 1}");
     settings_with(srv, "{'model': 'm'}");
     EXPECT_EXIT(BAREC("-p", "a"), 0);
