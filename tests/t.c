@@ -938,6 +938,11 @@ static void isolate(const char *folder) {
     setenv("NO_PROXY", "*", 1);
     setenv("no_proxy", "*", 1);
     unsetenv("OPENAI_API_KEY");
+    unsetenv("VISUAL");                              /* it would win over the EDITOR a test sets */
+    unsetenv("EDITOR");
+    unsetenv("NO_COLOR");                            /* the terminal tests say themselves what the terminal can do */
+    unsetenv("COLORTERM");
+    unsetenv("COLORFGBG");
     free(xdg_config);
     free(xdg_state);
     if (chdir(folder) != 0) {
