@@ -538,7 +538,9 @@ void fill_from_server(cJSON *cfg) {
     const char *base = jstr(cfg, "api_base");
     if (!base || jget_truthy(cfg, "context_window")) return;
     char *root = base_url_root(base), *url = fmt("%s/props", root);
-    cJSON *props = http_get_json(url, config_api_key(cfg), 2.0, NULL);
+    char *key = config_api_key(cfg, NULL);
+    cJSON *props = http_get_json(url, key, 2.0, NULL);
+    free(key);
     double n = jnum(jobj(props, "default_generation_settings"), "n_ctx", 0);
     cJSON_Delete(props);
     free(url);
@@ -582,8 +584,14 @@ char *probe_first_model(const char *api_base, const char *key) {
     return first;
 }
 
-const char *config_api_key(const cJSON *cfg) {
-    const char *env = jstr(cfg, "api_key_env");
-    const char *key = env && *env ? getenv(env) : NULL;
-    return key && *key ? key : NULL;
+char *config_api_key(const cJSON *cfg, char **error) {
+    const char *env = jstr(cfg, "api_key_env"), *value = env && *env ? getenv(env) : NULL;
+    char *key = str_strip(value ? value : "");
+    bool bad = false;
+    for (const char *p = key; *p; p++) bad = bad || (unsigned char)*p < 0x20 || *p == 0x7f;
+    if (*key && !bad) return key;
+    if (bad && error)
+        *error = fmt("the API key in $%s has a line break or another control character in it; nothing was sent", env);
+    free(key);
+    return NULL;
 }

@@ -423,3 +423,27 @@ TEST(a_streamed_tool_call_that_is_a_list_is_survived) {
     EXPECT_INT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(message, "tool_calls")), 1);
     cJSON_Delete(message);
 }
+/* ---- ported from other harnesses: Freehand (keys, stalls, redirects, detached jobs) and hax (bash, streams) ---- */
+TEST(whitespace_around_the_key_is_not_sent) {
+    /* a key read from a file ends in a newline, which would end the request's headers in the middle */
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    t_opts opts = {.env = (const char *const[]){"MY_KEY=  sk-test-1\r\n", NULL}};
+    EXPECT_EXIT(BAREC_IN(&opts, "-p", "x", "--api-base", fake_base(srv), "--api-key-env", "MY_KEY"), 0);
+    EXPECT_STR_EQ(jstr(fake_headers(srv, 0), "authorization"), "Bearer sk-test-1");
+    fake_stop(srv);
+}
+
+TEST(a_key_with_a_line_break_is_refused_and_not_shown) {
+    fake_chat *srv = FAKE("{'content': 'never'}");
+    t_opts opts = {.env = (const char *const[]){"MY_KEY=sk-test-1\nX-Injected: yes", NULL}};
+    const char *why = "the API key in $MY_KEY has a line break or another control character in it";
+    t_result r = BAREC_IN(&opts, "-p", "x", "--api-base", fake_base(srv), "--api-key-env", "MY_KEY");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, why);
+    EXPECT_LACKS(r.err, "sk-test-1");
+    EXPECT_INT_EQ(fake_count(srv), 0);
+    r = BAREC_IN(&opts, "--api-base", fake_base(srv), "--api-key-env", "MY_KEY", "models");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, why);
+    fake_stop(srv);
+}

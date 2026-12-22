@@ -610,10 +610,17 @@ static int call_model(Agent *a, Reply *reply, ModelError *err) {
     CallResult r = {0};
     for (int attempt = 0;; attempt++) {
         if (g_cancel) break;
-        const char *token = config_api_key(a->cfg);
+        char *bad_key = NULL, *token = config_api_key(a->cfg, &bad_key);
         jset_str(a->meta, "auth", token ? "api_key" : "none");
+        if (bad_key) {
+            model_error_free(err);
+            model_error(err, 0, bad_key);
+            free(bad_key);
+            return 1;
+        }
         call_result_free(&r);
         send_once(a, token, &r);
+        free(token);
         if (r.kind == CALL_CANCELLED || g_cancel) break;
         if (r.kind == CALL_OK) {
             *reply = r.reply;

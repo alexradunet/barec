@@ -259,7 +259,10 @@ char *probe_first_model(const char *api_base, const char *key);
 char *api_url(const char *api_base, const char *path);
 /* The ids GET <api_base>/models lists, in any of the shapes servers answer; false (with *error) when unreadable. */
 bool fetch_models(const char *api_base, const char *key, double timeout_s, strlist *ids, char **error);
-const char *config_api_key(const cJSON *cfg);
+/* The key in the variable api_key_env names, without the whitespace around it (a file it was read from ends in a
+   newline); the caller frees it. NULL when there is none, or with *error (may be NULL) when it could end the header it
+   goes in. */
+char *config_api_key(const cJSON *cfg, char **error);
 
 /* ---- agent.c, chat.c, bash.c ----------------------------------------------------------------------------------- */
 typedef struct Agent Agent;

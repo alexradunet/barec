@@ -112,7 +112,8 @@ the file, the key and the type it wants; `null` leaves a setting at its default.
 - `api_base` (default `http://localhost:8080/v1`): the OpenAI-compatible server, with `/v1`; requests go to
   `<api_base>/chat/completions`.
 - `api_key_env` (default `null`): the name of the environment variable whose value is sent as
-  `Authorization: Bearer`; `null` sends no key.
+  `Authorization: Bearer`; `null` sends no key. Whitespace around the key is left out, and a key with a line break in it
+  is refused.
 - `context_window` (default: what llama.cpp's `/props` reports, else `null`): the model's window in tokens. It is
   shown in the status lines and in the message of a turn that no longer fits; apart from the default of
   `tool_output_max_chars` (below), nothing else depends on it. barec is meant for a window of at least 128k

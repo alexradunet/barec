@@ -45,7 +45,8 @@ static int cli_models(int argc, char **argv, const cJSON *overrides) {
     strlist ids = {0};
     char *error = NULL;
     int rc = 0;
-    if (!fetch_models(jstr(cfg, "api_base"), config_api_key(cfg), 10, &ids, &error)) {
+    char *key = config_api_key(cfg, &error);
+    if (error || !fetch_models(jstr(cfg, "api_base"), key, 10, &ids, &error)) {
         fprintf(stderr, "Could not list the models at %s: %s\n", jstr(cfg, "api_base"), error ? error : "no answer");
         rc = 1;
     } else {
@@ -57,6 +58,7 @@ static int cli_models(int argc, char **argv, const cJSON *overrides) {
         }
         if (!ids.n) fputs("The server lists no models.\n", stderr);
     }
+    free(key);
     free(error);
     sl_free(&ids);
     cJSON_Delete(cfg);

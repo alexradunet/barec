@@ -42,8 +42,9 @@ cJSON *new_config(const char *cwd, bool interactive, const cJSON *overrides) {
     if (!jget_truthy(c, "model")) {
         /* Ask the server which model to use once, when the session starts. */
         const char *base = jstr(c, "api_base");
-        char *model = base ? probe_first_model(base, config_api_key(c)) : NULL;
+        char *key = config_api_key(c, NULL), *model = base ? probe_first_model(base, key) : NULL;
         jset_str(c, "model", model ? model : "local");
+        free(key);
         free(model);
     }
     fill_from_server(c);

@@ -463,8 +463,10 @@ static void cmd_status(Repl *r, const char *arg) {
     say(r, "session  %s", r->dir);
     say(r, "folder   %s%s", r->cwd, trusted(r) ? "" : " (not trusted: its AGENTS.md and skills are left out)");
     say(r, "server   %s", jstr(c, "api_base") ? jstr(c, "api_base") : "");
-    if (env && *env) say(r, "key      $%s (%s)", env, config_api_key(c) ? "set" : "not set");
+    char *key = config_api_key(c, NULL);
+    if (env && *env) say(r, "key      $%s (%s)", env, key ? "set" : "not set");
     else say(r, "key      none");
+    free(key);
     say(r, "now      %s", line);
     free(line);
 }
