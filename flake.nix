@@ -40,8 +40,8 @@
         # cp-then-rename, which works unchanged with PREFIX=$out.
         makeFlags = [ "PREFIX=$(out)" ];
         # `make check`: the source rules the compiler does not check (banned
-        # calls, function and line length). The C tests need a pseudo-terminal
-        # and a fake model server, so they stay in `make test`, not here.
+        # calls, function and line length). The tests are checks.<system>.tests:
+        # they wait on timeouts, and a busy machine must not fail an install.
         doCheck = true;
         meta = {
           description = "An agent for OpenAI-compatible models: one small C program that gives the model a shell";
@@ -58,6 +58,15 @@
       });
 
       checks = forAllSystems (pkgs: {
+        # `make test` in the build sandbox (`nix flake check`, or `nix build
+        # .#checks.<system>.tests`): the tests need a pseudo-terminal, localhost
+        # and git, and no network beyond that.
+        tests = (mkBarec pkgs).overrideAttrs {
+          pname = "barec-tests";
+          nativeCheckInputs = [ pkgs.gitMinimal ];
+          checkTarget = "test";
+          __darwinAllowLocalNetworking = true;      # the fake model server, when macOS sandboxes builds
+        };
         nixosModule = import ./tests/nixos-module.nix {
           inherit pkgs lib;
           module = self.nixosModules.default;
