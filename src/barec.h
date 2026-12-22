@@ -199,11 +199,24 @@ cJSON *read_settings(char **error);
 cJSON *load_settings(void);
 int save_setting(const char *key, cJSON *value, char **error);  /* takes value */
 
+/* THE color roles: each is a key of display.colors, a field of DisplayConfig and one of Palette. A new role is one row
+   here and, in the same place, a value in each of render.c's PALETTES, which the compiler asks for. */
+#define COLOR_ROLES(X)                                                                                                \
+    X(user)                                                                                                           \
+    X(chrome)                                                                                                         \
+    X(rail)                                                                                                           \
+    X(add)                                                                                                            \
+    X(del)                                                                                                            \
+    X(reply)                                                                                                          \
+    X(tool)
+
 /* Display preferences are global, unlike SETTINGS: they never enter a session's config or the model's context. */
 enum { DISPLAY_THEME_AUTO, DISPLAY_THEME_DARK, DISPLAY_THEME_LIGHT };
 typedef struct {
     int theme;
-    char *user, *chrome, *rail, *add, *del, *reply, *tool;   /* owned; NULL keeps the built-in palette value */
+#define ROLE_FIELD(role) char *role;                            /* owned; NULL keeps the built-in palette value */
+    COLOR_ROLES(ROLE_FIELD)
+#undef ROLE_FIELD
 } DisplayConfig;
 /* Initialize before apply/load; free releases every color string. load initializes config itself. */
 void display_config_init(DisplayConfig *config);
@@ -411,7 +424,9 @@ enum { TOOLS_BRIEF, TOOLS_TAIL, TOOLS_FULL };    /* how much of a command's outp
 enum { BLOCK_NONE, BLOCK_USER, BLOCK_THINK, BLOCK_TEXT, BLOCK_TOOL, BLOCK_TOOL_DONE, BLOCK_NOTE };
 
 typedef struct {
-    const char *user, *chrome, *rail, *add, *del, *reply, *tool;
+#define ROLE_FIELD(role) const char *role;
+    COLOR_ROLES(ROLE_FIELD)
+#undef ROLE_FIELD
 } Palette;
 
 typedef struct {                    /* strip_feed's place in a text that comes in pieces; zeroed at its start */

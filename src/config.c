@@ -181,17 +181,17 @@ int save_setting(const char *key, cJSON *value, char **error) {
 /* ---- global display preferences -------------------------------------------------------------------------------
    These deliberately do not go through SETTINGS: a terminal's colors are not session state and must not be sent to
    the model. A null value clears an inherited override; an omitted value leaves it alone. */
-static const char *const DISPLAY_COLORS[] = {"user", "chrome", "rail", "add", "del", "reply", "tool"};
-
 static char **display_slot(DisplayConfig *config, const char *key) {
-    if (!strcmp(key, "user")) return &config->user;
-    if (!strcmp(key, "chrome")) return &config->chrome;
-    if (!strcmp(key, "rail")) return &config->rail;
-    if (!strcmp(key, "add")) return &config->add;
-    if (!strcmp(key, "del")) return &config->del;
-    if (!strcmp(key, "reply")) return &config->reply;
-    if (!strcmp(key, "tool")) return &config->tool;
+#define ROLE_SLOT(role) if (!strcmp(key, #role)) return &config->role;
+    COLOR_ROLES(ROLE_SLOT)
+#undef ROLE_SLOT
     return NULL;
+}
+
+static void display_colors_clear(DisplayConfig *config) {
+#define ROLE_CLEAR(role) free(config->role), config->role = NULL;
+    COLOR_ROLES(ROLE_CLEAR)
+#undef ROLE_CLEAR
 }
 
 void display_config_init(DisplayConfig *config) {
@@ -200,11 +200,7 @@ void display_config_init(DisplayConfig *config) {
 }
 
 void display_config_free(DisplayConfig *config) {
-    for (size_t i = 0; i < sizeof DISPLAY_COLORS / sizeof *DISPLAY_COLORS; i++) {
-        char **slot = display_slot(config, DISPLAY_COLORS[i]);
-        free(*slot);
-        *slot = NULL;
-    }
+    display_colors_clear(config);
     config->theme = DISPLAY_THEME_AUTO;
 }
 
@@ -274,11 +270,7 @@ int display_config_apply(DisplayConfig *config, const cJSON *object, char **erro
     const cJSON *colors = jobj(object, "colors");
     if (!colors) return 0;
     if (cJSON_IsNull(colors)) {
-        for (size_t i = 0; i < sizeof DISPLAY_COLORS / sizeof *DISPLAY_COLORS; i++) {
-            char **slot = display_slot(config, DISPLAY_COLORS[i]);
-            free(*slot);
-            *slot = NULL;
-        }
+        display_colors_clear(config);
         return 0;
     }
     const cJSON *field;

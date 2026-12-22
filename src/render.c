@@ -42,13 +42,9 @@ void render_set_theme(Renderer *r, int theme) {
     r->theme = theme >= 0 && theme < count ? theme : 0;
     r->palette = PALETTES[r->theme];
     if (!r->display) return;
-    if (r->display->user) r->palette.user = r->display->user;
-    if (r->display->chrome) r->palette.chrome = r->display->chrome;
-    if (r->display->rail) r->palette.rail = r->display->rail;
-    if (r->display->add) r->palette.add = r->display->add;
-    if (r->display->del) r->palette.del = r->display->del;
-    if (r->display->reply) r->palette.reply = r->display->reply;
-    if (r->display->tool) r->palette.tool = r->display->tool;
+#define ROLE_OVERRIDE(role) if (r->display->role) r->palette.role = r->display->role;
+    COLOR_ROLES(ROLE_OVERRIDE)
+#undef ROLE_OVERRIDE
 }
 
 void render_init(Renderer *r, FILE *out, const DisplayConfig *display) {
