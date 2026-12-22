@@ -42,7 +42,7 @@ long long meta_int(const Agent *a, const char *key) {
     return (long long)jnum(a->meta, key, 0);
 }
 
-static void meta_add(Agent *a, const char *key, double by) {
+void meta_add(Agent *a, const char *key, double by) {
     jset_num(a->meta, key, jnum(a->meta, key, 0) + by);
 }
 

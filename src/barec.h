@@ -328,6 +328,7 @@ int exit_status_of(const char *status);     /* the exit status for the status a 
 int agent_submit(Agent *a, const char *text, Outcome *out);
 int agent_set_title(Agent *a, const char *title);
 long long meta_int(const Agent *a, const char *key);
+void meta_add(Agent *a, const char *key, double by);
 cJSON *tool_specs(const char *user);                            /* the request's "tools" */
 /* Where call k of this turn writes its output. */
 char *tool_output_path(Agent *a, int k);

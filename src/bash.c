@@ -201,7 +201,7 @@ char *tool_bash(Agent *a, const cJSON *args, long timeout, int k, bool *cancelle
     char *text = read_output(outfile), *prefix = fmt("$ %s\n", cmd);
     const char *shown_from = starts_with(text, prefix) ? text + strlen(prefix) : text;
     free(prefix);
-    jset_num(a->meta, "bash_calls", (double)meta_int(a, "bash_calls") + 1);
+    meta_add(a, "bash_calls", 1);
     double limit = jnum(a->cfg, "tool_output_max_chars", 0);
     if (!(limit >= 1 && limit <= 1e9)) limit = DEFAULT_OUTPUT_CHARS;        /* also NaN, before the cast */
     char *shown = truncate_middle(shown_from, (long)limit, outfile);
