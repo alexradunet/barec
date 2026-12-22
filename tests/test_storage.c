@@ -48,6 +48,35 @@ TEST(two_folders_trusted_at_once_are_both_kept) {
     fake_stop(srv);
 }
 
+/* ---- the person's config.json ----------------------------------------------------------------------------------- */
+TEST(a_setting_of_the_wrong_type_stops_before_a_session) {
+    static const struct {
+        const char *json, *want;
+    } bad[] = {{"{'bash_timeout_s': '120'}", "config.json: \"bash_timeout_s\" must be a number."},
+               {"{'model': 7}", "config.json: \"model\" must be a string."},
+               {"{'reasoning_effort': false}", "config.json: \"reasoning_effort\" must be a string."},
+               {"{'show_thinking': 'no'}", "config.json: \"show_thinking\" must be true or false."}};
+    char *sessions = path_join(t_home(), "sessions"), *path = path_join(t_home(), "config.json");
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        t_settings(bad[i].json);
+        t_result r = BAREC("-p", "x", "--api-base", "http://127.0.0.1:9/v1");
+        EXPECT_EXIT(r, 1);
+        EXPECT_CONTAINS(r.err, bad[i].want);
+        EXPECT(!path_exists(sessions));
+    }
+    char *error = NULL, *before = t_read(path);
+    EXPECT(save_setting("model", cJSON_CreateString("x"), &error) != 0);
+    EXPECT_STR_EQ(t_read(path), before);            /* like a file that is not JSON: never written over */
+}
+
+TEST(null_and_settings_without_a_type_are_accepted) {
+    t_settings("{'model': null, 'bash_timeout_s': null, 'show_thinking': null, 'send_reasoning': true, "
+               "'request_extra': {'temperature': 0.6}, 'max_retries': 2, 'notify': 3}");
+    char *error = NULL;
+    EXPECT(read_settings(&error) != NULL);
+    EXPECT(!error);
+}
+
 /* ---- sessions -------------------------------------------------------------------------------------------------- */
 TEST(a_session_that_cannot_be_written_runs_nothing) {
     if (geteuid() == 0) return;                     /* root can write into a read-only folder */

@@ -79,6 +79,22 @@ static char *settings_path(void) {
     return out;
 }
 
+/* The person's value for a setting is copied into every new session, where one of the wrong type would quietly mean
+   something else. NULL when all are usable; null is always allowed, and settings that are not read from this file are
+   not looked at. */
+static char *settings_type_error(const char *path, const cJSON *data) {
+    static const char *const wanted[] = {[ST_STR] = "a string", [ST_NUM] = "a number", [ST_BOOL] = "true or false"};
+    for (const Setting *s = SETTINGS; s->key; s++) {
+        const cJSON *v = s->user ? jobj(data, s->key) : NULL;
+        if (!v || cJSON_IsNull(v) || s->type == ST_ANY) continue;
+        bool ok = s->type == ST_STR ? cJSON_IsString(v) : s->type == ST_NUM ? cJSON_IsNumber(v) : cJSON_IsBool(v);
+        if (!ok)
+            return fmt("%s: \"%s\" must be %s. Fix it, or move the file away to start from the defaults.", path, s->key,
+                       wanted[s->type]);
+    }
+    return NULL;
+}
+
 cJSON *read_settings(char **error) {
     char *path = settings_path();
     cJSON *data = NULL;
@@ -100,6 +116,13 @@ cJSON *read_settings(char **error) {
             if (error)
                 *error = fmt("%s must hold a JSON object ({...}). Fix it, or move the file away to start from the "
                              "defaults.", path);
+        }
+        char *wrong = data ? settings_type_error(path, data) : NULL;
+        if (wrong) {
+            cJSON_Delete(data);
+            data = NULL;
+            if (error) *error = wrong;
+            else free(wrong);
         }
         free(text);
     }
