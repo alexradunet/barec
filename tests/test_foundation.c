@@ -296,3 +296,19 @@ TEST(xstrndup_aborts_when_the_length_overflows) {
     EXPECT(pid > 0 && waitpid(pid, &st, 0) == pid);
     EXPECT(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
 }
+
+/* The same for a string that grows: a length that wraps round would pass for one that fits. */
+TEST(sb_add_aborts_when_the_length_overflows) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (!freopen("/dev/null", "w", stderr)) _exit(2);
+        sb b;
+        sb_init(&b);
+        sb_adds(&b, "x");
+        sb_add(&b, "", SIZE_MAX - 1);
+        _exit(0);
+    }
+    int st = 0;
+    EXPECT(pid > 0 && waitpid(pid, &st, 0) == pid);
+    EXPECT(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
+}

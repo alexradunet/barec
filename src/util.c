@@ -23,37 +23,30 @@ extern char **environ;
 
 volatile sig_atomic_t g_cancel = 0;
 
+_Noreturn static void out_of_memory(void) {
+    fputs("barec: out of memory\n", stderr);
+    abort();
+}
+
 void *xmalloc(size_t n) {
     void *p = malloc(n ? n : 1);
-    if (!p) {
-        fputs("barec: out of memory\n", stderr);
-        abort();
-    }
+    if (!p) out_of_memory();
     return p;
 }
 
 void *xrealloc(void *p, size_t n) {
     void *grown = realloc(p, n ? n : 1);
-    if (!grown) {
-        fputs("barec: out of memory\n", stderr);
-        abort();
-    }
+    if (!grown) out_of_memory();
     return grown;
 }
 
 void *xreallocarray(void *p, size_t n, size_t size) {
-    if (size && n > SIZE_MAX / size) {
-        fputs("barec: out of memory\n", stderr);
-        abort();
-    }
+    if (size && n > SIZE_MAX / size) out_of_memory();
     return xrealloc(p, n * size);
 }
 
 char *xstrndup(const char *s, size_t n) {
-    if (n == SIZE_MAX) {
-        fputs("barec: out of memory\n", stderr);
-        abort();
-    }
+    if (n == SIZE_MAX) out_of_memory();
     char *out = xmalloc(n + 1);
     memcpy(out, s, n);
     out[n] = 0;
@@ -79,8 +72,10 @@ void sb_free(sb *b) {
 
 void sb_add(sb *b, const char *data, size_t n) {
     if (!b->s) sb_init(b);
-    if (b->len + n + 1 > b->cap) {
-        while (b->len + n + 1 > b->cap) b->cap *= 2;
+    if (n > SIZE_MAX - 1 - b->len) out_of_memory();
+    size_t need = b->len + n + 1;
+    if (need > b->cap) {
+        while (b->cap < need) b->cap = b->cap > SIZE_MAX / 2 ? need : b->cap * 2;
         b->s = xrealloc(b->s, b->cap);
     }
     if (n) memcpy(b->s + b->len, data, n);
@@ -137,7 +132,7 @@ char *sb_take(sb *b) {
 void sl_take(strlist *l, char *s) {
     if (l->n == l->cap) {
         l->cap = l->cap ? l->cap * 2 : 8;
-        l->v = xrealloc(l->v, l->cap * sizeof(char *));
+        l->v = xreallocarray(l->v, l->cap, sizeof(char *));
     }
     l->v[l->n++] = s;
 }
