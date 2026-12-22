@@ -118,6 +118,72 @@ TEST(escapes_in_command_output_are_dropped) {
     free(clean);
 }
 
+/* Text that would write the clipboard and clear the screen, in every form an escape can take. */
+static void expect_inert(const char *shown) {
+    EXPECT_LACKS(shown, "\x1b]");
+    EXPECT_LACKS(shown, "\x1b[2J");
+    EXPECT_LACKS(shown, "\xc2\x9b");
+    EXPECT_LACKS(shown, "\a");
+}
+
+TEST(escapes_in_a_formatted_reply_are_dropped) {
+    MdLook look = {.color = true, .accent = "36", .rail = "2;36", .base = "34", .width = 40};
+    const char *text = "a\x1b]52;c;aGk=\a **b\x1b[2J** `c\x1b]52;c;x\x1b\\` [l\x1b[2J](https://x.y/\x1b[2J)\n\n"
+                       "| h\x1b[2J |\n|---|\n| \xc2\x9b" "2Jd |\n\n&#27;]52;c;x&#7; &#x9b;2J\n";
+    char *got = markdown_render(text, strlen(text), &look);
+    expect_inert(got);
+    EXPECT_CONTAINS(got, "\033[0;34ma \033[0;1;34mb\033[0;34m \033[0;36mc\033[0;34m");     /* its own styles stay */
+    EXPECT_CONTAINS(got, "(https://x.y/)");
+    EXPECT_CONTAINS(got, "\xef\xbf\xbd]52;c;x");
+    free(got);
+
+    Screen s;                                   /* held back, then drawn: a cut between two pieces is no way through */
+    screen_open(&s, true);
+    s.r.markdown = true;
+    feed(&s, "text", "{'delta': 'one\\u001b'}");
+    feed(&s, "text", "{'delta': ']52;c;aGk=\\u0007 two\\u001b['}");
+    feed(&s, "text", "{'delta': '2J three'}");
+    render_close_line(&s.r);
+    expect_inert(screen_text(&s));
+    EXPECT_CONTAINS(screen_text(&s), "\033[0;34mone two three\033[0m\n");
+}
+
+TEST(escapes_in_a_raw_reply_are_dropped_across_pieces) {
+    static const char *const kinds[] = {"text", "reasoning"};
+    for (int i = 0; i < 2; i++) {
+        Screen s;
+        screen_open(&s, true);
+        s.r.interactive = true;
+        feed(&s, kinds[i], "{'delta': 'one\\u001b'}");
+        feed(&s, kinds[i], "{'delta': ']52;c;aG'}");
+        feed(&s, kinds[i], "{'delta': 'k=\\u001b'}");
+        feed(&s, kinds[i], "{'delta': '\\\\ two\\u001b[2'}");
+        feed(&s, kinds[i], "{'delta': 'J\\tcaf\u00e9\\u009b'}");
+        feed(&s, kinds[i], "{'delta': '\\u001b]0;never closed\\nlast'}");       /* loses its line, not the rest */
+        render_close_line(&s.r);
+        const char *got = screen_text(&s);
+        expect_inert(got);
+        EXPECT_CONTAINS(got, i ? "\033[0;2;3mone two\tcaf\xc3\xa9\033[0m\n" : "\033[0;34mone\033[0m");
+        EXPECT_CONTAINS(got, "\tcaf\xc3\xa9");
+        EXPECT_CONTAINS(got, i ? "\033[0;2;3mlast\033[0m\n" : "\033[0;34mlast\033[0m\n");
+        EXPECT_LACKS(got, "never closed");
+        EXPECT_LACKS(got, "52;");
+    }
+}
+
+TEST(a_byte_that_is_a_bare_c1_control_is_dropped) {
+    char *clean = strip_controls("a\x9b" "2J \xc2\x1b[m\x9b" "2J \xc3\x9b \xe2\x9b\x94 \xc2\xa0.");
+    EXPECT_STR_EQ(clean, "a2J 2J \xc3\x9b \xe2\x9b\x94 \xc2\xa0.");
+    free(clean);
+}
+
+TEST(escapes_in_a_note_are_dropped) {
+    Screen s;
+    screen_open(&s, true);
+    feed(&s, "retry", "{'reason': 'busy\\u001b[2J\\u001b]52;c;x\\u0007', 'wait_s': 1}");
+    EXPECT_STR_EQ(screen_text(&s), "\033[2mbusy; retrying in 1.0s\033[0m\n");
+}
+
 TEST(thinking_has_a_mark_or_is_hidden) {
     Screen s;
     screen_open(&s, true);

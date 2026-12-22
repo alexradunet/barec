@@ -241,8 +241,10 @@ void render_close_line(Renderer *r) {
 
 void render_dim(Renderer *r, const char *text) {
     render_close_line(r);
+    char *clean = strip_controls(text);         /* a server's error, a title */
     if (r->color) fputs("\033[2m", r->out);
-    render_write(r, text);
+    render_write(r, clean);
+    free(clean);
     if (r->color) fputs("\033[0m", r->out);
     fputc('\n', r->out);
     r->midline = false;
@@ -270,6 +272,7 @@ static void begin_block(Renderer *r, int kind) {
     if (r->block != BLOCK_NONE) render_pad(r);
     r->block = kind;
     r->fresh = true;
+    r->filter = (ControlFilter){0};     /* a sequence left open does not go on in another block */
 }
 
 char *render_user_mark(const Renderer *r, bool for_readline) {
@@ -291,39 +294,58 @@ char *edit_note(const cJSON *data) {
     return fmt("%d \xe2\x86\x92 %d items", (int)jnum(data, "items_before", 0), (int)jnum(data, "items_after", 0));
 }
 
-/* A command's output without what would drive the terminal: escape sequences, control characters (C1 too), carriage
-   returns. A color or cursor move left in it would break the lines drawn around it. Tabs become spaces. */
-char *strip_controls(const char *s) {
-    size_t n = strlen(s), o = 0;
-    char *out = xmalloc(n * 4 + 1);
-    for (size_t i = 0; i < n;) {
-        unsigned char c = (unsigned char)s[i];
-        if (c == 0x1b) {
-            i++;
-            if (s[i] == '[') {                                  /* CSI: parameters, then a final byte */
-                for (i++; s[i] && !((unsigned char)s[i] >= 0x40 && (unsigned char)s[i] <= 0x7e); i++) {}
-                if (s[i]) i++;
-            } else if (s[i] == ']' || s[i] == 'P' || s[i] == '_' || s[i] == '^') {     /* a string, to BEL or ST */
-                for (i++; s[i] && s[i] != '\a' && !(s[i] == 0x1b && s[i + 1] == '\\'); i++) {}
-                if (s[i] == '\a') i++;
-                else if (s[i]) i += 2;
-            } else if (s[i]) {
-                i++;
-            }
-        } else if (c == 0xc2 && (unsigned char)s[i + 1] >= 0x80 && (unsigned char)s[i + 1] <= 0x9f) {
-            i += 2;
-        } else if (c == '\t') {
-            memcpy(out + o, "    ", 4);
-            o += 4;
-            i++;
-        } else if ((c < 0x20 && c != '\n') || c == 0x7f) {
-            i++;
-        } else {
-            out[o++] = (char)c;
-            i++;
+/* ---- text from outside -----------------------------------------------------------------------------------------
+   What the model, a server or a command wrote must not drive the terminal: an escape sequence in it could write the
+   clipboard, clear the screen or break the lines drawn around it. */
+enum { CF_TEXT, CF_ESC, CF_CSI, CF_STRING };
+
+/* A byte outside an escape sequence. C1 controls go in both their forms, the UTF-8 one (0xc2, then 0x80-0x9f) and the
+   bare byte, so a byte that continues no character is dropped and 0xc2 waits for the one after it. */
+static void filter_text(ControlFilter *f, unsigned char c, sb *out) {
+    bool tail = c >= 0x80 && c < 0xc0, after_c2 = f->c2;
+    f->c2 = false;
+    if (after_c2 && tail) {
+        if (c < 0xa0) return;
+        sb_addc(out, '\xc2');
+    } else if (tail) {
+        if (!f->tail) return;
+        f->tail--;
+    } else {
+        f->tail = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c > 0xc2 ? 1 : 0;
+        f->c2 = c == 0xc2;
+        if (f->c2 || (c < 0x20 && c != '\n' && c != '\t') || c == 0x7f) return;
+    }
+    sb_addc(out, (char)c);
+}
+
+/* Adds text to out without its control sequences and characters; newlines and tabs stay. *f, zeroed to begin with,
+   carries a sequence cut between two pieces. A newline ends any sequence: what follows is harmless without the start,
+   and an unfinished one must not hide the rest of the text. */
+void strip_feed(ControlFilter *f, const char *text, size_t n, sb *out) {
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c == 0x1b) *f = (ControlFilter){.state = CF_ESC};      /* also in a sequence: ESC \ is how a string ends */
+        else if (c == '\n' || f->state == CF_TEXT || (f->state != CF_STRING && c >= 0x80)) {
+            f->state = CF_TEXT;
+            filter_text(f, c, out);
+        } else if (f->state == CF_ESC) {
+            if (c == '[') f->state = CF_CSI;
+            else if (c && strchr("]PX^_", c)) f->state = CF_STRING; /* OSC, DCS, SOS, PM, APC */
+            else if (c >= 0x30) f->state = CF_TEXT;                 /* below: an intermediate byte, more comes */
+        } else if (f->state == CF_CSI ? c >= 0x40 : c == '\a') {
+            f->state = CF_TEXT;
         }
     }
-    out[o] = 0;
+}
+
+/* A whole text through the filter, for a line of its own: tabs become spaces, so that its width can be counted. */
+char *strip_controls(const char *s) {
+    ControlFilter f = {0};
+    sb clean;
+    sb_init(&clean);
+    strip_feed(&f, s, strlen(s), &clean);
+    char *out = str_replace(clean.s, "\t", "    ");
+    sb_free(&clean);
     return out;
 }
 
@@ -452,7 +474,7 @@ static void raw_write(Renderer *r, const char *text, size_t len, bool thinking) 
     if (reply_color) fputs("\033[0m", r->out);
 }
 
-/* Raw replies and reasoning stream at the margin in the interactive display. Other front ends keep their bytes. */
+/* Raw replies and reasoning stream at the margin in the interactive display. */
 static void stream_raw(Renderer *r, const char *delta, bool thinking) {
     for (const char *p = delta; *p;) {
         bool continuing = r->midline;
@@ -473,6 +495,22 @@ static void stream_raw(Renderer *r, const char *delta, bool thinking) {
     }
 }
 
+/* What is left of a raw piece without its control sequences: also when stderr is a file or a pipe, as with a command's
+   output, because a log of the run is read in a terminal later. The bytes as written are in the session. */
+static void stream_clean(Renderer *r, const char *text, bool thinking) {
+    if (r->fresh) text += strspn(text, "\n");                  /* the blank line is the renderer's */
+    if (!*text) return;
+    r->fresh = false;
+    if (!thinking) r->said = true;
+    r->thinking = thinking;
+    size_t len = strlen(text), trailing = 0;
+    while (trailing < len && text[len - 1 - trailing] == '\n') trailing++;
+    r->newlines = trailing == len ? r->newlines + (int)trailing : (int)trailing;
+    stream_raw(r, text, thinking);
+    if (r->midline) r->newlines = 0;
+    fflush(r->out);
+}
+
 static void stream_piece(Renderer *r, const char *delta, bool thinking) {
     if (!delta || !*delta) return;
     if (!thinking && r->markdown) {
@@ -485,17 +523,11 @@ static void stream_piece(Renderer *r, const char *delta, bool thinking) {
         return;
     }
     begin_block(r, thinking ? BLOCK_THINK : BLOCK_TEXT);
-    if (r->fresh) delta += strspn(delta, "\n");                /* the blank line is the renderer's */
-    if (!*delta) return;
-    r->fresh = false;
-    if (!thinking) r->said = true;
-    r->thinking = thinking;
-    size_t len = strlen(delta), trailing = 0;
-    while (trailing < len && delta[len - 1 - trailing] == '\n') trailing++;
-    r->newlines = trailing == len ? r->newlines + (int)trailing : (int)trailing;
-    stream_raw(r, delta, thinking);
-    if (r->midline) r->newlines = 0;
-    fflush(r->out);
+    sb clean;
+    sb_init(&clean);
+    strip_feed(&r->filter, delta, strlen(delta), &clean);
+    stream_clean(r, clean.s, thinking);
+    sb_free(&clean);
 }
 
 /* ---- a command's output -------------------------------------------------------------------------------------- */

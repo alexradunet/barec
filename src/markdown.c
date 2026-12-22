@@ -186,7 +186,9 @@ static void pop(Md *m) {
 static void put_codepoint(Md *m, unsigned long cp) {
     char b[5];
     size_t n;
-    if (cp == 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+    /* "&#27;" is an escape the filter in markdown_render could not see */
+    if ((cp < 0x20 && cp != '\n' && cp != '\t') || (cp >= 0x7F && cp < 0xA0)) cp = 0xFFFD;
     if (cp < 0x80) b[0] = (char)cp, n = 1;
     else if (cp < 0x800) b[0] = (char)(0xC0 | cp >> 6), b[1] = (char)(0x80 | (cp & 0x3F)), n = 2;
     else if (cp < 0x10000)
@@ -486,6 +488,10 @@ static int on_leave_span(MD_SPANTYPE type, void *detail, void *ud) {
 }
 
 char *markdown_render(const char *text, size_t n, const MdLook *look) {
+    ControlFilter filter = {0};
+    sb clean;                               /* before the parse: only the styles added here reach the terminal */
+    sb_init(&clean);
+    strip_feed(&filter, text, n, &clean);
     Md m = {.look = look, .col0 = true, .fresh = true};
     sgr_set(&m, "0");
     sb_init(&m.out);
@@ -498,10 +504,10 @@ char *markdown_render(const char *text, size_t n, const MdLook *look) {
         .leave_span = on_leave_span,
         .text = on_text,
     };
-    if (md_parse(text, (MD_SIZE)n, &parser, &m) != 0) {
+    if (md_parse(clean.s, (MD_SIZE)clean.len, &parser, &m) != 0) {
         sb_free(&m.out);
         sb_init(&m.out);
-        sb_add(&m.out, text, n);            /* never lose what the model said */
+        sb_add(&m.out, clean.s, clean.len); /* never lose what the model said */
     }
     if (!m.col0) newline(&m);
     for (int i = 0; i < m.depth; i++) free(m.c[i].marker);
@@ -509,5 +515,6 @@ char *markdown_render(const char *text, size_t n, const MdLook *look) {
     sb_free(&m.cell);
     sb_free(&m.link_text);
     free(m.href);
+    sb_free(&clean);
     return sb_take(&m.out);
 }

@@ -414,6 +414,11 @@ typedef struct {
     const char *user, *chrome, *rail, *add, *del, *reply, *tool;
 } Palette;
 
+typedef struct {                    /* strip_feed's place in a text that comes in pieces; zeroed at its start */
+    int state, tail;                /* CF_* in render.c; bytes the UTF-8 character still needs */
+    bool c2;                        /* 0xc2 came: a C1 control or a character, as the next byte says */
+} ControlFilter;
+
 typedef struct {
     FILE *out;
     const DisplayConfig *display;   /* borrowed: it must outlive the renderer */
@@ -439,6 +444,7 @@ typedef struct {
     size_t md_fence_len;
     bool md_blank;                  /* the last line looked at was blank */
     bool md_drawing;
+    ControlFilter filter;           /* of the raw reply or thinking being streamed */
 } Renderer;
 
 void render_init(Renderer *r, FILE *out, const DisplayConfig *display);
@@ -455,6 +461,7 @@ void render_stop(Renderer *r);
 void render_pad(Renderer *r);       /* one blank line, unless one is there */
 void render_shown(Renderer *r);     /* a line was written past the renderer */
 char *render_user_mark(const Renderer *r, bool for_readline);         /* what starts a line the person typed */
+void strip_feed(ControlFilter *f, const char *text, size_t n, sb *out);
 char *strip_controls(const char *s);
 void render_markdown_flush(Renderer *r);    /* draws the reply text held back, if any */
 char *edit_note(const cJSON *data);

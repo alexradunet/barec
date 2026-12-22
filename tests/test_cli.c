@@ -125,6 +125,21 @@ TEST(a_fork_that_fails_is_an_error_not_a_new_session) {
     EXPECT_STR_EQ(t_names(broken), "journal.jsonl");            /* left as it was */
 }
 
+TEST(only_the_answer_on_stdout_keeps_its_escapes) {
+    fake_chat *srv = FAKE("{'content': 'a\\u001b[2Jb'}", "{'error': 400, 'payload': {'error': {'message': "
+                          "'no\\u001b]52;c;x\\u0007pe'}}}");
+    t_result r = BAREC("-p", "x", "--api-base", fake_base(srv));
+    EXPECT_EXIT(r, 0);
+    EXPECT_STR_EQ(r.out, "a\x1b[2Jb\n");                         /* a script gets the model's bytes */
+    EXPECT_LACKS(r.err, "\x1b");
+    EXPECT_CONTAINS(r.err, "ab");
+    r = BAREC("-p", "x", "--api-base", fake_base(srv));
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "nope");
+    EXPECT_LACKS(r.err, "\x1b");
+    fake_stop(srv);
+}
+
 TEST(sessions_rm_needs_an_id_and_export_is_gone) {
     t_result r = BAREC("sessions", "rm", "-y");
     EXPECT_INT_EQ(r.status, 64);

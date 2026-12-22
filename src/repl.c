@@ -26,14 +26,16 @@ typedef struct {
     const cJSON *overrides;         /* the flags, for the sessions /new, /resume and /fork open */
 } Repl;
 
+/* The text may hold a server's error, a reply or a title: only its words reach the terminal. */
 static void say(Repl *r, const char *format, ...) __attribute__((format(printf, 2, 3)));
 static void say(Repl *r, const char *format, ...) {
     render_close_line(&r->r);
     va_list ap;
     va_start(ap, format);
-    char *text = vfmt(format, ap);
+    char *text = vfmt(format, ap), *clean = strip_controls(text);
     va_end(ap);
-    render_write(&r->r, text);
+    render_write(&r->r, clean);
+    free(clean);
     fputc('\n', r->r.out);
     r->r.midline = false;
     render_shown(&r->r);
@@ -766,7 +768,8 @@ static int run_interactive_inner(const char *cwd, const char *first, cJSON *over
     banner(&r, resumed);
     if (first && *first) {
         char *mark = render_user_mark(&r.r, false);
-        say(&r, "%s%s", mark, first);
+        fputs(mark, r.r.out);           /* apart from the text: say would drop its color */
+        say(&r, "%s", first);
         free(mark);
         handle(&r, first);
     }

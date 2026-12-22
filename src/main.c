@@ -184,9 +184,15 @@ static int run_print(const char *given, const char *cwd, cJSON *overrides, bool 
         rc = run_headless(d, as_json, false, text, NULL, display, &summary);
         free(text);
     }
-    /* the answer is what stdout is for: `x=$(barec -p ...)` must not take an error for one */
+    /* the answer is what stdout is for: `x=$(barec -p ...)` must not take an error for one. A script gets the model's
+       bytes as they are; an error is for a person, so what a server put in it does not drive the terminal */
     if (summary && *summary) {
         FILE *to = rc == 0 ? stdout : stderr;
+        if (rc != 0) {
+            char *clean = strip_controls(summary);
+            free(summary);
+            summary = clean;
+        }
         if ((fprintf(to, "%s\n", summary) < 0 || fflush(to) != 0) && rc == 0) {
             fprintf(stderr, "barec: the answer could not be written to standard output: %s\n", strerror(errno));
             rc = EXIT_ERROR;

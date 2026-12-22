@@ -959,6 +959,21 @@ TEST(input_during_the_query_is_replayed_to_readline) {
     fake_stop(srv);
 }
 
+TEST(an_error_and_a_title_do_not_drive_the_terminal) {
+    fake_chat *srv = FAKE("{'error': 400, 'payload': {'error': {'message': 'no\\u001b]52;c;x\\u0007pe'}}}");
+    trust_with(t_tmp(), srv);
+    t_term *t = TERM_START(NULL, "hi\x1b]52;c;x\a there");
+    t_expect(t, "> hi there", 0);
+    t_expect(t, "nope", 0);
+    leave(t);
+    EXPECT_LACKS(t_term_raw(t), "\x1b]52");
+    t = TERM_START(NULL, "-c");
+    t_expect(t, "hi there", 0);
+    leave(t);
+    EXPECT_LACKS(t_term_raw(t), "\x1b]52");
+    fake_stop(srv);
+}
+
 TEST(replies_are_formatted_unless_markdown_is_off) {
     fake_chat *srv = FAKE("{'content': '**Bold** reply\\n\\n- item'}", "{'content': '**Raw** reply'}");
     trust_with(t_tmp(), srv);
