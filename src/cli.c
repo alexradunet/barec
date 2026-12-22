@@ -195,7 +195,9 @@ static int cli_fold(int argc, char **argv, const cJSON *overrides) {
     if (!raw) why = fmt("cannot read %s", path);
     else if (!items) why = fmt("%s is not a transcript (%s)", path, bad);
     else if (!n) why = fmt("%s has no items", path);
-    else if (cut < 0) why = fmt("no status line for turn %d in %s", turn, path);
+    else if (cut < 0)
+        why = fmt("no status line for turn %d in %s; fold cuts at it, so it needs status_line on in the session's "
+                  "config.json", turn, path);
     else if (!summary || !*summary) why = fmt("the summary (%s) is empty", argv[3]);
     if (!why) {
         for (int i = cut; i >= 1; i--) cJSON_DeleteItemFromArray(items, i);

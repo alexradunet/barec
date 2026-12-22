@@ -186,6 +186,19 @@ TEST(sessions_rm_without_an_answer_says_nothing_was_deleted) {
     fake_stop(srv);
 }
 
+TEST(fold_without_status_lines_says_what_it_needs) {
+    char *t = t_path("transcript.json");
+    const char *text = "{\"items\": [{\"role\": \"user\", \"content\": \"task\"}, "
+                       "{\"role\": \"assistant\", \"content\": \"done\"}]}";
+    t_write(t, text);
+    t_opts s = {.input = "s"};
+    t_result r = BAREC_IN(&s, "fold", t, "1", "-");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "no status line for turn 1");
+    EXPECT_CONTAINS(r.err, "it needs status_line on in the session's config.json");
+    EXPECT_STR_EQ(t_read(t), text);
+}
+
 TEST(a_count_that_is_not_a_number_is_a_usage_error) {
     t_result r = BAREC("sessions", "--limit", "ten");
     EXPECT_INT_EQ(r.status, 64);
