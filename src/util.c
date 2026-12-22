@@ -711,7 +711,7 @@ char *json_dump(const cJSON *v, int flags) {
 cJSON *json_load_file(const char *path) {
     char *text = read_file(path, NULL);
     if (!text) return NULL;
-    cJSON *v = cJSON_Parse(text);
+    cJSON *v = cJSON_ParseWithOpts(text, NULL, true);
     free(text);
     return v;
 }

@@ -128,7 +128,7 @@ void agent_load_config(Agent *a) {
     char *path = path_join(a->h, "config.json"), *raw = read_file(path, NULL);
     free(path);
     if (!raw) return;
-    cJSON *data = cJSON_Parse(raw);
+    cJSON *data = cJSON_ParseWithOpts(raw, NULL, true);
     char *why = NULL;
     if (!data) why = json_error(raw);
     else if (!cJSON_IsObject(data)) why = xstrdup("config.json must be a JSON object");

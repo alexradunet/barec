@@ -306,6 +306,19 @@ TEST(a_wrong_value_in_config_json_is_not_called_invalid_json) {
     fake_stop(srv);
 }
 
+/* Text after the object means the file is not what its writer thinks it is: said, not dropped. */
+TEST(text_after_the_object_in_config_json_is_refused) {
+    char *h = t_make_session("http://127.0.0.1:9/v1", NULL), *path = path_join(h, "config.json");
+    t_write(path, "{\"model\": \"other\"} trailing");
+    Agent *a = agent_new(h);
+    agent_load_config(a);
+    EXPECT(!jstr(a->cfg, "model") || strcmp(jstr(a->cfg, "model"), "other"));
+    REQUIRE(a->notes.n == 1);
+    EXPECT(starts_with(a->notes.v[0], "[harness] config.json is not valid JSON (invalid JSON at line 1 column "));
+    agent_free(a);
+    EXPECT(json_load_file(path) == NULL);
+}
+
 TEST(a_reply_that_is_not_streamed_gets_ids_for_its_calls) {
     fake_chat *srv = FAKE("{'json': {'tool_calls': [['bash', {'command': 'echo a'}, {'id': null}], ['bash', "
                           "{'command': 'echo b'}, {'id': null}]]}}", "{'content': 'ok'}");
