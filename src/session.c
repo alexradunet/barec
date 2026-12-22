@@ -127,7 +127,7 @@ int state_save(const char *dir, const cJSON *state, char **error) {
 cJSON *session_identity(const char *cwd, bool interactive, bool project) {
     char created[40], sid[33];
     time_t now = time(NULL);
-    struct tm tm;
+    struct tm tm = {0};
     localtime_r(&now, &tm);
     strftime(created, sizeof created, "%Y-%m-%dT%H:%M:%S%z", &tm);
     random_hex(sid, 32);
@@ -196,7 +196,7 @@ cJSON *transcript_load(const char *path) {
 static char *new_folder(char **sid, char **error) {
     char stamp[32], hex[7];
     time_t now = time(NULL);
-    struct tm tm;
+    struct tm tm = {0};
     localtime_r(&now, &tm);
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
     random_hex(hex, 6);
@@ -438,7 +438,7 @@ static SessionInfo *list_sessions(const char *cwd, bool interactive_only, size_t
     char *root = sessions_dir();
     strlist names = {0};
     list_dir(root, &names);
-    SessionInfo *list = xmalloc((names.n + 1) * sizeof *list);
+    SessionInfo *list = xreallocarray(NULL, names.n + 1, sizeof *list);
     *n = 0;
     for (size_t i = 0; i < names.n; i++) {
         if (names.v[i][0] == '.') continue;         /* one being made */

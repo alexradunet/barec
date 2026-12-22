@@ -2,6 +2,7 @@
 #include "barec.h"
 
 #include <fcntl.h>
+#include <limits.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -382,7 +383,7 @@ const Setting *setting_for_flag(const char *flag) {
 
 cJSON *default_config(void) {
     cJSON *c = cJSON_CreateObject();
-    char cwd[4096];
+    char cwd[PATH_MAX];
     for (const Setting *s = SETTINGS; s->key; s++) {
         bool here = !strcmp(s->key, "workdir");
         cJSON_AddItemToObject(c, s->key, here ? cJSON_CreateString(getcwd(cwd, sizeof cwd) ? cwd : ".")
