@@ -231,7 +231,7 @@ static int on_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
 
 /* ---- tables ---------------------------------------------------------------------------------------------------- */
 static void table_draw(Md *m) {
-    size_t *w = xmalloc(((size_t)m->ncols + 1) * sizeof *w);
+    size_t *w = xreallocarray(NULL, (size_t)m->ncols + 1, sizeof *w);
     memset(w, 0, ((size_t)m->ncols + 1) * sizeof *w);
     for (int r = 0; r < m->nrows; r++) {
         const char *cell = m->rows[r].cells.s;
@@ -351,7 +351,7 @@ static int on_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         MD_BLOCK_TABLE_DETAIL *t = detail;
         m->ncols = (int)t->col_count;
         free(m->align);
-        m->align = xmalloc(((size_t)m->ncols + 1) * sizeof *m->align);
+        m->align = xreallocarray(NULL, (size_t)m->ncols + 1, sizeof *m->align);
         memset(m->align, 0, ((size_t)m->ncols + 1) * sizeof *m->align);
         break;
     }

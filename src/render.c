@@ -569,8 +569,8 @@ static void show_result(Renderer *r, const char *result) {
     char *clean = strip_controls(body);
     int n = 0;
     for (const char *p = clean; *p; p += strcspn(p, "\n") + (p[strcspn(p, "\n")] == '\n')) n++;
-    char **lines = xmalloc(((size_t)n + 1) * sizeof *lines);
-    int *kinds = xmalloc(((size_t)n + 1) * sizeof *kinds);
+    char **lines = xreallocarray(NULL, (size_t)n + 1, sizeof *lines);
+    int *kinds = xreallocarray(NULL, (size_t)n + 1, sizeof *kinds);
     n = 0;
     for (char *p = clean; *p; n++) {
         size_t len = strcspn(p, "\n");
@@ -586,7 +586,7 @@ static void show_result(Renderer *r, const char *result) {
     if (r->tools == TOOLS_BRIEF) skip = n;
     else if (r->tools == TOOLS_TAIL) skip = n > SHOWN_LINES ? n - SHOWN_LINES : 0;
     else if (!diff && n > FULL_HEAD + FULL_TAIL) head = FULL_HEAD, skip = n - FULL_HEAD - FULL_TAIL;
-    Row *rows = xmalloc(((size_t)n + 2) * sizeof *rows);
+    Row *rows = xreallocarray(NULL, (size_t)n + 2, sizeof *rows);
     size_t k = 0;
     char *note = NULL;
     for (int i = 0; i < head; i++) rows[k++] = (Row){lines[i], kinds[i]};
