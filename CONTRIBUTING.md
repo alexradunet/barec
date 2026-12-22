@@ -25,7 +25,8 @@ make test                  # the C tests drive the binary against a fake model s
 make san                   # the same tests under the address and undefined-behaviour sanitizers
 ```
 
-All of these must pass; CI runs them on Linux and macOS (see [docs/ci.md](docs/ci.md)). In addition:
+All of these must pass; CI runs them on Linux, and the first two on macOS too (see [docs/ci.md](docs/ci.md)). In
+addition:
 
 - Add or update a test for any change in behaviour. Tests never call a real model API.
 - Keep the dependencies to libc, libcurl, readline and the vendored cJSON and md4c.
