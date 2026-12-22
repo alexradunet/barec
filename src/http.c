@@ -13,7 +13,7 @@ typedef struct {
     http_result *res;
     CURL *curl;
     double last_data;
-    bool idle, cancelled;
+    bool idle, cancelled, too_large;
 } transfer;
 
 /* The status of an "HTTP/1.1 200 OK" line, 0 for another header. curl's buffer has no NUL at its end, so nothing here
@@ -55,10 +55,13 @@ static size_t on_body(char *data, size_t size, size_t n, void *ctx) {
     t->last_data = mono_s();
     if (!t->res->status) curl_easy_getinfo(t->curl, CURLINFO_RESPONSE_CODE, &t->res->status);
     if (t->req->on_data && t->res->status >= 200 && t->res->status < 300) {
-        t->req->on_data(t->req->ctx, data, len);
+        t->too_large = !t->req->on_data(t->req->ctx, data, len);
+    } else if (t->res->body.len + len > MAX_ANSWER_BYTES) {
+        t->too_large = true;
     } else {
         sb_add(&t->res->body, data, len);
     }
+    if (t->too_large) return 0;           /* fewer than were given: curl stops */
     return len;
 }
 
@@ -90,7 +93,7 @@ void http_perform(const http_request *req, http_result *res) {
         res->error = xstrdup("libcurl could not start");
         return;
     }
-    transfer t = {req, res, curl, mono_s(), false, false};
+    transfer t = {req, res, curl, mono_s(), false, false, false};
     struct curl_slist *headers = NULL;
     for (const char **h = req->headers; h && *h; h++) headers = curl_slist_append(headers, *h);
     /* curl would wait for a "100 Continue" before sending a larger body; local servers do not all send one */
@@ -122,6 +125,7 @@ void http_perform(const http_request *req, http_result *res) {
     curl_easy_getinfo(curl, CURLINFO_OS_ERRNO, &os_errno);
     if (rc == CURLE_OK) res->net = NET_OK;
     else if (t.cancelled) res->net = NET_CANCELLED;
+    else if (t.too_large) res->net = NET_TOO_LARGE;
     else if (t.idle || rc == CURLE_OPERATION_TIMEDOUT) res->net = NET_TIMEOUT;
     else if (rc == CURLE_COULDNT_RESOLVE_HOST || rc == CURLE_COULDNT_RESOLVE_PROXY) res->net = NET_DNS;
     else if (rc == CURLE_COULDNT_CONNECT) res->net = os_errno == ECONNREFUSED ? NET_REFUSED : NET_CONNECT;
@@ -130,7 +134,8 @@ void http_perform(const http_request *req, http_result *res) {
              || rc == CURLE_HTTP2 || rc == CURLE_HTTP2_STREAM)
         res->net = NET_CUT;
     else res->net = NET_OTHER;
-    if (res->net != NET_OK) res->error = xstrdup(errbuf[0] ? errbuf : curl_easy_strerror(rc));
+    if (t.too_large) res->error = fmt("the answer is larger than %d MiB, the most barec reads", MAX_ANSWER_BYTES >> 20);
+    else if (res->net != NET_OK) res->error = xstrdup(errbuf[0] ? errbuf : curl_easy_strerror(rc));
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
 }

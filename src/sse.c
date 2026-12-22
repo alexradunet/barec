@@ -48,18 +48,18 @@ static void take_line(sse_parser *p) {
     p->line.s[0] = 0;
 }
 
-void sse_feed(sse_parser *p, const char *data, size_t n) {
+bool sse_feed(sse_parser *p, const char *data, size_t n) {
     while (n) {
         const char *nl = memchr(data, '\n', n);
-        if (!nl) {
-            sb_add(&p->line, data, n);
-            return;
-        }
-        sb_add(&p->line, data, (size_t)(nl - data));
+        size_t part = nl ? (size_t)(nl - data) : n;
+        if (p->line.len + p->data.len + part > MAX_ANSWER_BYTES) return false;
+        sb_add(&p->line, data, part);
+        if (!nl) break;
         take_line(p);
-        n -= (size_t)(nl - data) + 1;
+        n -= part + 1;
         data = nl + 1;
     }
+    return true;
 }
 
 void sse_finish(sse_parser *p) {

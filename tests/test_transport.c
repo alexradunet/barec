@@ -15,6 +15,11 @@ static const char *tool_result(const cJSON *body, int i) {
     return cJSON_GetArrayItem(t_tool_results(body), i)->valuestring;
 }
 
+static void count_event(void *ctx, const char *event, const char *data) {
+    (void)event, (void)data;
+    ++*(size_t *)ctx;
+}
+
 TEST(tool_calls_without_an_id_get_ids_unique_across_the_transcript) {
     fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'echo a'}, {'id': null}], ['bash', {'command': "
                           "'echo b'}, {'id': null}]]}",
@@ -230,6 +235,53 @@ TEST(a_100_continue_alone_is_not_an_answer) {
     EXPECT_CONTAINS(r.err, "could not reach the service");
     pthread_join(server, NULL);
     close(listener);
+}
+
+/* An answer without end in each place one is held whole: an error body, one JSON document, one event of a stream. */
+static cJSON *endless(int k, const cJSON *body, void *ctx) {
+    (void)k, (void)body;
+    size_t n = MAX_ANSWER_BYTES + 1;
+    char *text = xmalloc(n + 1);
+    memset(text, 'x', n);
+    text[n] = 0;
+    cJSON *entry = J(ctx), *at = entry;             /* the innermost value is where the text goes */
+    while (at->child) at = at->child;
+    cJSON_free(at->valuestring);
+    at->valuestring = text;
+    return entry;
+}
+
+TEST(an_answer_without_end_stops_the_turn) {
+    static char *const entries[] = {"{'payload': {'error': ''}, 'error': 500}", "{'json': {'content': ''}}",
+                                    "{'cut': ['']}"};
+    for (size_t i = 0; i < sizeof entries / sizeof *entries; i++) {
+        fake_chat *srv = FAKE("{}", "{'content': 'asked again'}");
+        fake_on(srv, 0, endless, entries[i]);
+        t_result r = ONE(srv, "do it");
+        EXPECT_EXIT(r, 1);
+        EXPECT_CONTAINS(r.err, "the answer is larger than 32 MiB");
+        EXPECT_INT_EQ(fake_count(srv), 1);          /* not retried */
+        fake_stop(srv);
+    }
+}
+
+/* Many data lines are one event too, and a long stream of small events is not. */
+TEST(the_limit_is_on_one_event_not_on_the_stream) {
+    enum { LINE = 1 << 20 };
+    char *line = xmalloc(LINE);
+    memset(line, 'x', LINE);
+    memcpy(line, "data:", 5);
+    line[LINE - 1] = '\n';
+    size_t events = 0;
+    sse_parser p;
+    sse_init(&p, count_event, &events);
+    for (int i = 0; i < 40; i++) EXPECT(sse_feed(&p, line, LINE) && sse_feed(&p, "\n", 1));
+    EXPECT_INT_EQ(events, 40);
+    int fed = 0;
+    while (fed < 40 && sse_feed(&p, line, LINE)) fed++;
+    EXPECT(fed > 30 && fed < 34);
+    sse_free(&p);
+    free(line);
 }
 
 /* ---- what the model is told ------------------------------------------------------------------------------------- */

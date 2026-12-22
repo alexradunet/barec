@@ -567,6 +567,7 @@ static void failure_of(const CallResult *r, ModelError *e) {
    Some servers report an overflow as a 5xx; resending cannot make it fit. */
 static bool retryable(Agent *a, const CallResult *r, const ModelError *e) {
     if (r->kind == CALL_NETWORK) return r->net != NET_TLS && !(r->net == NET_REFUSED && local_host(a));
+    if (r->net == NET_TOO_LARGE) return false;      /* asked again, the server would send as much again */
     if (r->kind == CALL_INTERRUPTED || r->kind == CALL_UNREADABLE) return true;
     if (r->kind == CALL_HTTP && r->status != 429 && r->status < 500) return false;
     return !non_retryable(e->code) && !overflow(e) && !image_input_error(e->body)

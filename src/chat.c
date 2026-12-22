@@ -416,7 +416,7 @@ static void on_event(void *ctx, const char *event, const char *data) {
     cJSON_Delete(chunk);
 }
 
-static void on_data(void *ctx, const char *data, size_t n) {
+static bool on_data(void *ctx, const char *data, size_t n) {
     stream *st = ctx;
     if (!st->decided) {
         const char *type = st->res->content_type ? st->res->content_type : "";
@@ -424,8 +424,10 @@ static void on_data(void *ctx, const char *data, size_t n) {
         st->decided = true;
     }
     st->agent->response_started = true;
-    if (st->streaming) sse_feed(&st->sse, data, n);
-    else sb_add(&st->raw, data, n);
+    if (st->streaming) return sse_feed(&st->sse, data, n);
+    if (st->raw.len + n > MAX_ANSWER_BYTES) return false;
+    sb_add(&st->raw, data, n);
+    return true;
 }
 
 /* Ids unique across the transcript: a result is paired with its call by id, so an id an earlier reply also used
@@ -510,6 +512,10 @@ static void send_once(Agent *a, const char *token, CallResult *out, bool *retry_
     out->retry_after = -1;
     if (res.net == NET_CANCELLED || g_cancel) {
         out->kind = CALL_CANCELLED;
+    } else if (res.net == NET_TOO_LARGE && !st.done && !st.finish && !st.fail_body) {
+        out->kind = CALL_UNREADABLE;
+        out->net = res.net;
+        out->body = xstrdup(res.error);
     } else if (res.net != NET_OK && (res.started || a->response_started) && !st.done && !st.finish && !st.fail_body) {
         out->kind = CALL_INTERRUPTED;
         out->body = xstrdup(res.net == NET_TIMEOUT ? "the service did not answer in time"

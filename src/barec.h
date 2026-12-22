@@ -149,12 +149,17 @@ typedef struct {
 } sse_parser;
 
 void sse_init(sse_parser *p, sse_cb cb, void *ctx);
-void sse_feed(sse_parser *p, const char *data, size_t n);
+/* False when one event passes MAX_ANSWER_BYTES: the rest is not to be fed. */
+bool sse_feed(sse_parser *p, const char *data, size_t n);
 void sse_finish(sse_parser *p);
 void sse_free(sse_parser *p);
 
 /* ---- http.c ---------------------------------------------------------------------------------------------------- */
-enum { NET_OK = 0, NET_REFUSED, NET_DNS, NET_TIMEOUT, NET_CONNECT, NET_CUT, NET_TLS, NET_OTHER, NET_CANCELLED };
+enum { NET_OK = 0, NET_REFUSED, NET_DNS, NET_TIMEOUT, NET_CONNECT, NET_CUT, NET_TLS, NET_OTHER, NET_CANCELLED,
+       NET_TOO_LARGE };
+/* The most of an answer that is held as one piece: a whole body, or one event of a stream. Far above any real reply,
+   and low enough that a server sending without end stops the transfer, not barec for lack of memory. */
+#define MAX_ANSWER_BYTES (32 << 20)
 
 typedef struct {
     int net;                        /* NET_* */
@@ -173,8 +178,8 @@ typedef struct {
     double timeout_s;               /* whole transfer; 0: none */
     double idle_timeout_s;          /* without a byte; 0: none */
     bool cancellable;               /* g_cancel aborts it */
-    /* Called with body bytes of a 2xx answer. */
-    void (*on_data)(void *ctx, const char *data, size_t n);
+    /* Called with body bytes of a 2xx answer; false ends the transfer as NET_TOO_LARGE. */
+    bool (*on_data)(void *ctx, const char *data, size_t n);
     void *ctx;
 } http_request;
 
