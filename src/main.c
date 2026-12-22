@@ -185,11 +185,12 @@ static int run_print(const char *given, const char *cwd, cJSON *overrides, bool 
         rc = run_headless(d, as_json, false, text, NULL, display, &summary);
         free(text);
     }
-    /* the answer is what stdout is for: `x=$(barec -p ...)` must not take an error for one. A script gets the model's
-       bytes as they are; an error is for a person, so what a server put in it does not drive the terminal */
+    /* the answer is what stdout is for: `x=$(barec -p ...)` must not take an error for one. A pipe or a file gets the
+       model's bytes as they are; an error, or an answer shown on a terminal, is read by a person, so what the model
+       or a server put in it does not drive the terminal */
     if (summary && *summary) {
         FILE *to = rc == 0 ? stdout : stderr;
-        if (rc != 0) {
+        if (rc != 0 || isatty(fileno(stdout))) {
             char *clean = strip_controls(summary);
             free(summary);
             summary = clean;

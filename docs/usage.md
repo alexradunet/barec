@@ -88,7 +88,7 @@ layout. A command's output is cut to the terminal's width.
 Output that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a
 `diff --git` line, as `git diff` prints) shows added lines green and removed ones red. While the model works, a dim
 spinner with `working…`, `thinking…` (when reasoning is hidden) or `running…` (while a command runs) holds the last
-line until something is shown; after 10 seconds it counts them. Escape sequences in a command's output are never
+line until something is shown; after 10 seconds it counts them. Escape sequences in a command's output, the model's replies and thinking, and error texts are never
 passed to the terminal. 256 colors are used when `TERM` says `256color` or `COLORTERM` is set. In `auto` mode an
 interactive startup asks the terminal its background once with OSC 11, then falls back to `COLORFGBG` and the
 built-in default; explicit `dark` and `light` modes skip the query. Reply, prompt, Markdown, diff and command colors

@@ -209,3 +209,14 @@ TEST(a_count_that_is_not_a_number_is_a_usage_error) {
     EXPECT_CONTAINS(r.err, "usage: barec sessions");
     EXPECT_INT_EQ(BAREC("sessions", "--limit", "5").status, 0);
 }
+
+TEST(sessions_list_keeps_a_title_s_escape_sequences_off_the_terminal) {
+    /* a title is the first words of a message: what it holds must not drive the terminal that lists it */
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    EXPECT_EXIT(BAREC("--api-base", fake_base(srv), "-p", "\x1b]52;c;ZXZpbA==\x07hello there"), 0);
+    t_result r = BAREC("sessions");
+    EXPECT_INT_EQ(r.status, 0);
+    EXPECT_CONTAINS(r.out, "hello there");
+    EXPECT_LACKS(r.out, "\x1b");
+    fake_stop(srv);
+}

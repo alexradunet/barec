@@ -49,7 +49,12 @@ static int cli_models(int argc, char **argv, const cJSON *overrides) {
         fprintf(stderr, "Could not list the models at %s: %s\n", jstr(cfg, "api_base"), error ? error : "no answer");
         rc = 1;
     } else {
-        for (size_t i = 0; i < ids.n; i++) puts(ids.v[i]);
+        /* ids come from the server: a script gets them as sent, a terminal without their escape sequences */
+        for (size_t i = 0; i < ids.n; i++) {
+            char *shown = isatty(1) ? strip_controls(ids.v[i]) : xstrdup(ids.v[i]);
+            puts(shown);
+            free(shown);
+        }
         if (!ids.n) fputs("The server lists no models.\n", stderr);
     }
     free(error);
@@ -89,7 +94,9 @@ static int cli_sessions(int argc, char **argv, const cJSON *overrides) {
             struct tm tm = {0};
             localtime_r(&t, &tm);
             strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
-            char *title = utf8_clip(*rows[i].title ? rows[i].title : "(untitled)", 60);
+            /* a title is the first words of a message, which may hold anything */
+            char *clean = strip_controls(*rows[i].title ? rows[i].title : "(untitled)"), *title = utf8_clip(clean, 60);
+            free(clean);
             printf("%s  %s  %4lld calls  %6.2fM in  %s%s%s\n", rows[i].id, when, rows[i].model_calls,
                    (double)rows[i].input_tokens / 1e6, title, all ? "  " : "", all ? rows[i].cwd : "");
             free(title);
@@ -156,8 +163,11 @@ static int cli_skills(int argc, char **argv, const cJSON *overrides) {
     Skill *found = skills_find(cwd, trusted, &n);
     bool own = false;
     for (size_t i = 0; i < n; i++) {
-        char *about = utf8_clip(found[i].description, 100);
-        printf("%s  %s%s\n    %s\n", found[i].name, about, found[i].builtin ? " (built in)" : "", found[i].path);
+        char *clean = strip_controls(found[i].description), *about = utf8_clip(clean, 100);
+        char *name = strip_controls(found[i].name);
+        free(clean);
+        printf("%s  %s%s\n    %s\n", name, about, found[i].builtin ? " (built in)" : "", found[i].path);
+        free(name);
         free(about);
         own = own || !found[i].builtin;
     }
