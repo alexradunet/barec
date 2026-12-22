@@ -1,6 +1,9 @@
 /* The context skill built into the binary, and `barec fold`, which the model runs through the bash tool. */
 #include "t.h"
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 static void skill(const char *root, const char *name, const char *front) {
     char *path = fmt("%s/%s/SKILL.md", root, name), *text = fmt("---\n%s\n---\nBody of %s.\n", front, name);
     t_write(path, text);
@@ -36,6 +39,24 @@ TEST(the_memory_skill_is_built_in_beside_it) {
     EXPECT_CONTAINS(r.out, "memory  Keep what later sessions will need in your memory folder");
     char *path = path_join(t_home(), "builtin-skills/memory/SKILL.md");
     EXPECT(same_file(path, t_root_path("skills/memory/SKILL.md")));
+}
+
+TEST(a_built_in_skill_that_cannot_be_written_is_not_listed) {
+    if (geteuid() == 0) return;                     /* root can write into a read-only folder */
+    char *folder = path_join(t_home(), "builtin-skills");
+    mkdir_p(folder, 0755);
+    chmod(folder, 0555);
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    t_result r = BAREC("-p", "hi", "--api-base", fake_base(srv));
+    chmod(folder, 0755);
+    EXPECT_EXIT(r, 0);
+    EXPECT_LACKS(t_content(fake_request(srv, 0), 1), "builtin-skills");
+    EXPECT_LACKS(t_content(fake_request(srv, 0), 1), "<skills>");
+    const char *said = strstr(r.err, "barec: cannot write ");
+    REQUIRE(said);
+    EXPECT_CONTAINS(said, "builtin-skills/context/SKILL.md: Permission denied");
+    EXPECT(!strstr(said + 1, "barec: cannot write "));      /* once, however often skills are looked for */
+    fake_stop(srv);
 }
 
 TEST(a_skill_named_context_replaces_the_built_in_one) {

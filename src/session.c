@@ -708,12 +708,25 @@ static const struct {
     const char *name, *text;
 } BUILTIN_SKILLS[] = {{"context", SKILL_CONTEXT_MD}, {"memory", SKILL_MEMORY_MD}};
 
+/* The person is told once per process: skills are looked for several times while a session starts. */
+static void builtin_skill_unwritten(const char *path, int cause) {
+    static bool told;
+    if (!told)
+        fprintf(stderr, "barec: cannot write %s: %s; a built-in skill that cannot be written is left out\n", path,
+                strerror(cause));
+    told = true;
+}
+
+/* The path of the skill's file, or NULL when it could not be written: the model is never sent to a file that is not
+   there, or that holds another version's text. */
 static char *builtin_skill_file(const char *name, const char *text) {
     char *home = state_dir(), *dir = fmt("%s/builtin-skills/%s", home, name), *path = path_join(dir, "SKILL.md");
     char *old = is_file(path) ? read_text(path, 0) : NULL;
-    if (!old || strcmp(old, text)) {
-        mkdir_p(dir, 0700);
-        write_file_atomic(path, text, strlen(text));
+    if ((!old || strcmp(old, text))
+        && (mkdir_p(dir, 0700) != 0 || write_file_atomic(path, text, strlen(text)) != 0)) {
+        builtin_skill_unwritten(path, errno);
+        free(path);
+        path = NULL;
     }
     free(old);
     free(dir);
@@ -726,9 +739,10 @@ static char *builtin_skill_file(const char *name, const char *text) {
 Skill *skills_find(const char *cwd, bool project, size_t *n) {
     Skill *found = NULL;
     *n = 0;
-    for (size_t i = 0; i < sizeof BUILTIN_SKILLS / sizeof *BUILTIN_SKILLS; i++)
-        skill_add(&found, n, builtin_skill_file(BUILTIN_SKILLS[i].name, BUILTIN_SKILLS[i].text),
-                  BUILTIN_SKILLS[i].name, BUILTIN_SKILLS[i].text, true);
+    for (size_t i = 0; i < sizeof BUILTIN_SKILLS / sizeof *BUILTIN_SKILLS; i++) {
+        char *path = builtin_skill_file(BUILTIN_SKILLS[i].name, BUILTIN_SKILLS[i].text);
+        if (path) skill_add(&found, n, path, BUILTIN_SKILLS[i].name, BUILTIN_SKILLS[i].text, true);
+    }
     strlist dirs = {0};
     skill_dirs(cwd, project, &dirs);
     for (size_t i = 0; i < dirs.n; i++) {
