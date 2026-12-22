@@ -101,9 +101,11 @@ TEST(a_long_retry_after_is_capped_at_a_minute) {
 
 TEST(credentials_in_the_address_are_not_shown) {
     t_opts quick = {.timeout_s = 30};
-    t_result r = BAREC_IN(&quick, "-p", "x", "--api-base", "http://someone:hunter2@127.0.0.1:9/v1", "--model", "m");
+    char *base = fmt("http://someone:hunter2@127.0.0.1:%d/v1", t_closed_port());
+    char *why = fmt("nothing is listening at 127.0.0.1:%d (", t_closed_port());
+    t_result r = BAREC_IN(&quick, "-p", "x", "--api-base", base, "--model", "m");
     EXPECT_EXIT(r, 1);
-    EXPECT_CONTAINS(r.err, "nothing is listening at 127.0.0.1:9 (");
+    EXPECT_CONTAINS(r.err, why);
     EXPECT_LACKS(r.err, "hunter2");
 }
 

@@ -122,6 +122,9 @@ t_result t_run(const t_opts *opts, const char *const *argv);
 #define RUN(opts, ...) t_run((opts), (const char *const[]){__VA_ARGS__, NULL})
 /* A release build (plain `make`) apart from the test build, made once per run and shared by the tests: its folder. */
 const char *t_release(void);
+/* A port of 127.0.0.1 where a connection is refused for as long as the test runs, and http://127.0.0.1:PORT/v1. */
+int t_closed_port(void);
+const char *t_closed_base(void);
 /* An executable shell script dir/name running body. */
 void t_stub(const char *dir, const char *name, const char *body);
 

@@ -414,7 +414,7 @@ TEST(continue_and_resume_flags) {
     t_sessions(&all);
     EXPECT_INT_EQ(all.n, 1);
     sleep_s(1.1);
-    t = TERM_START(NULL, "--resume", path_base(d), "--fork", "--api-base", "http://127.0.0.1:9/v1");
+    t = TERM_START(NULL, "--resume", path_base(d), "--fork", "--api-base", t_closed_base());
     char *shown = t_expect(t, "> ", 0), *forked = fmt("Forked %s into ", path_base(d));
     EXPECT_CONTAINS(shown, forked);
     EXPECT_CONTAINS(shown, "Ignored for a resumed session: --api-base.");

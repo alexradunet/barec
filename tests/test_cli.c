@@ -117,7 +117,7 @@ TEST(a_fork_that_fails_is_an_error_not_a_new_session) {
     char *journal = path_join(broken, "journal.jsonl");
     t_write(journal, "");
     t_result r = BAREC("-p", "go on", "--resume", "20200101-000000-abcdef", "--fork", "--api-base",
-                      "http://127.0.0.1:9/v1");
+                      t_closed_base());
     EXPECT_EXIT(r, 1);
     EXPECT_CONTAINS(r.err, "Could not fork session 20200101-000000-abcdef: session 20200101-000000-abcdef was written "
                            "by an earlier barec");

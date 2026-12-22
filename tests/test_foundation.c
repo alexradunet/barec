@@ -156,7 +156,8 @@ TEST(http_get_json_and_bearer) {
 
 TEST(http_refused_is_an_error_not_a_crash) {
     char *error = NULL;
-    EXPECT(!http_get_json("http://127.0.0.1:9/v1/models", NULL, 5, &error));
+    char *closed = fmt("%s/models", t_closed_base());
+    EXPECT(!http_get_json(closed, NULL, 5, &error));
     EXPECT_CONTAINS(error, "could not reach");
 }
 

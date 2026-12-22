@@ -547,10 +547,11 @@ TEST(unknown_model_is_explained) {
 TEST(nothing_listening_is_said_quickly) {
     double began = mono_s();
     t_opts quick = {.timeout_s = 30};
-    t_result r = BAREC_IN(&quick, "-p", "x", "--api-base", "http://127.0.0.1:9/v1", "--model", "m");
+    t_result r = BAREC_IN(&quick, "-p", "x", "--api-base", t_closed_base(), "--model", "m");
     EXPECT_EXIT(r, 1);
     EXPECT(mono_s() - began < 15);
-    EXPECT_CONTAINS(r.err, "nothing is listening at 127.0.0.1:9 (the connection was refused)");
+    char *why = fmt("nothing is listening at 127.0.0.1:%d (the connection was refused)", t_closed_port());
+    EXPECT_CONTAINS(r.err, why);
 }
 
 static const cJSON *last_event(const char *out) {

@@ -506,7 +506,7 @@ TEST(resume_by_prefix_keeps_the_address) {
     char *d = t_last_session(), *elsewhere = t_path("elsewhere"), *prefix = xstrndup(path_base(d), 17);
     mkdir_p(elsewhere, 0755);
     t_opts there = {.cwd = elsewhere};
-    t_result r = BAREC_IN(&there, "-p", "more", "--resume", prefix, "--api-base", "http://127.0.0.1:9/v1", "--model",
+    t_result r = BAREC_IN(&there, "-p", "more", "--resume", prefix, "--api-base", t_closed_base(), "--model",
                          "other");
     EXPECT_EXIT(r, 0);
     EXPECT_CONTAINS(r.err, "Ignored for a resumed session: --api-base.");
@@ -587,15 +587,18 @@ TEST(a_session_an_earlier_barec_wrote_is_named_and_left_alone) {
 TEST(models) {
     fake_chat *srv = FAKE_EMPTY();
     fake_models(srv, "data", (const char *const[]){"alpha", "beta", NULL});
-    t_result r = BAREC("models");
+    EXPECT_STR_EQ(jstr(default_config(), "api_base"), "http://localhost:8080/v1");
+    t_result r = BAREC("--api-base", t_closed_base(), "models");
     EXPECT_EXIT(r, 1);
-    EXPECT(starts_with(r.err, "Could not list the models at http://localhost:8080/v1: "));
+    EXPECT_STR_EQ(r.out, "");
+    char *why = fmt("Could not list the models at %s: ", t_closed_base());
+    EXPECT(starts_with(r.err, why));
     char *settings = fmt("{\"api_base\": \"%s\"}", fake_base(srv));
     write_at(t_home(), "config.json", settings);
     r = BAREC("models");
     EXPECT_EXIT(r, 0);
     EXPECT_STR_EQ(r.out, "alpha\nbeta\n");
-    r = BAREC("--api-base", "http://127.0.0.1:9/v1", "models");
+    r = BAREC("--api-base", t_closed_base(), "models");             /* the flag wins over the settings */
     EXPECT_EXIT(r, 1);
     EXPECT_STR_EQ(r.out, "");
     fake_stop(srv);

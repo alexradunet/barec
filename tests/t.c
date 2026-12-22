@@ -5,6 +5,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <regex.h>
 #include <signal.h>
@@ -12,6 +13,7 @@
 #include <stdio.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <time.h>
@@ -591,6 +593,23 @@ const char *t_release(void) {
     free(lock);
     free(done);
     return folder;
+}
+
+int t_closed_port(void) {
+    static int port;
+    if (port) return port;
+    struct sockaddr_in at = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    socklen_t n = sizeof at;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);       /* kept open: while it is bound no other program gets the port */
+    REQUIRE(fd >= 0 && bind(fd, (struct sockaddr *)&at, sizeof at) == 0);
+    REQUIRE(getsockname(fd, (struct sockaddr *)&at, &n) == 0);
+    return port = ntohs(at.sin_port);
+}
+
+const char *t_closed_base(void) {
+    static char *base;
+    if (!base) base = fmt("http://127.0.0.1:%d/v1", t_closed_port());
+    return base;
 }
 
 void t_stub(const char *dir, const char *name, const char *body) {
