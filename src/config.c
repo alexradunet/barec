@@ -104,7 +104,7 @@ cJSON *read_settings(char **error) {
         char *text = read_file(path, NULL);
         if (!text) {
             if (error) *error = fmt("%s cannot be read.", path);
-        } else if (!(data = cJSON_Parse(text))) {
+        } else if (!(data = cJSON_ParseWithOpts(text, NULL, true))) {
             size_t line, col, chars;
             json_locate(text, cJSON_GetErrorPtr(), &line, &col, &chars);
             if (error)
@@ -249,11 +249,11 @@ static int display_validate(DisplayConfig *config, const cJSON *object, char **e
         if (strcmp(field->string, "theme") && strcmp(field->string, "colors"))
             return display_invalid(error, field->string, "is not a display setting");
     }
-    const cJSON *theme = cJSON_GetObjectItem(object, "theme");
+    const cJSON *theme = jobj(object, "theme");
     if (theme && !cJSON_IsNull(theme) &&
         (!cJSON_IsString(theme) || display_theme(theme->valuestring) < 0))
         return display_invalid(error, "theme", "must be auto, dark or light");
-    const cJSON *colors = cJSON_GetObjectItem(object, "colors");
+    const cJSON *colors = jobj(object, "colors");
     if (!colors || cJSON_IsNull(colors)) return 0;
     if (!cJSON_IsObject(colors)) return display_invalid(error, "colors", "must be an object");
     cJSON_ArrayForEach(field, colors) {
@@ -269,9 +269,9 @@ static int display_validate(DisplayConfig *config, const cJSON *object, char **e
 int display_config_apply(DisplayConfig *config, const cJSON *object, char **error) {
     if (error) *error = NULL;
     if (display_validate(config, object, error) != 0) return -1;
-    const cJSON *theme = cJSON_GetObjectItem(object, "theme");
+    const cJSON *theme = jobj(object, "theme");
     if (theme) config->theme = cJSON_IsNull(theme) ? DISPLAY_THEME_AUTO : display_theme(theme->valuestring);
-    const cJSON *colors = cJSON_GetObjectItem(object, "colors");
+    const cJSON *colors = jobj(object, "colors");
     if (!colors) return 0;
     if (cJSON_IsNull(colors)) {
         for (size_t i = 0; i < sizeof DISPLAY_COLORS / sizeof *DISPLAY_COLORS; i++) {
@@ -332,7 +332,7 @@ int display_config_load(DisplayConfig *config, const cJSON *user_settings, char 
         }
         free(why);
     }
-    const cJSON *display = user_settings ? cJSON_GetObjectItem(user_settings, "display") : NULL;
+    const cJSON *display = jobj(user_settings, "display");
     if (display) {
         char *why = NULL;
         if (display_config_apply(config, display, &why) != 0) {

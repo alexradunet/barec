@@ -77,6 +77,21 @@ TEST(null_and_settings_without_a_type_are_accepted) {
     EXPECT(!error);
 }
 
+TEST(text_after_the_settings_object_is_an_error) {
+    char *path = path_join(t_home(), "config.json"), *error = NULL;
+    t_write(path, "{\"model\": \"a\"}\n{\"model\": \"b\"}\n");
+    EXPECT(!read_settings(&error));
+    EXPECT_CONTAINS(error, "is not valid JSON (line 2, column 1)");
+}
+
+TEST(the_display_key_is_matched_exactly_like_every_other) {
+    DisplayConfig display;
+    char *error = NULL;
+    REQUIRE(display_config_load(&display, J("{'Display': {'theme': 'dark'}}"), &error) == 0);
+    EXPECT_INT_EQ(display.theme, DISPLAY_THEME_AUTO);
+    display_config_free(&display);
+}
+
 /* ---- sessions -------------------------------------------------------------------------------------------------- */
 TEST(a_session_that_cannot_be_written_runs_nothing) {
     if (geteuid() == 0) return;                     /* root can write into a read-only folder */
