@@ -1,11 +1,13 @@
 # CI
 
-[CI](../.github/workflows/ci.yml) runs for every pull request and every push to `main`. It has two jobs.
+[CI](../.github/workflows/ci.yml) runs for every pull request and every push to `main`. It has four jobs.
 
 | Job | What it checks |
 | --- | --- |
-| Build and test (Linux, macOS) | `make` builds without warnings, `--version` runs, `make test` passes |
-| Lint and sanitizers (Linux) | no line is over 120 columns, `make san` passes |
+| Build and test (Linux, macOS on Apple silicon and on Intel) | `make` builds without warnings, `--version` runs, `make test` passes |
+| Lint and sanitizers (Linux) | `make check` finds nothing (banned calls, functions over 110 lines, lines over 120 characters), `make san` passes |
+| Fuzz the parsers (Linux) | `make fuzz` runs each target in `fuzz/fuzz.c` for two minutes; inputs that crashed are kept as an artifact |
+| clang-tidy (Linux) | `make tidy`, advisory: it reports and never blocks a merge |
 
 The tests are C (`tests/test_*.c`, their API in `tests/t.h`). They run the built binary against a fake Chat Completions
 server (`tests/fake_chat.c`), or call barec's own functions; none needs a model or network access beyond localhost. What
@@ -16,7 +18,9 @@ the model is sent is compared byte for byte with recordings in `tests/golden/`.
 ```bash
 make && make test
 make san
-awk 'length > 120 {print FILENAME ":" FNR}' src/*.c src/*.h tests/*.c tests/*.h Makefile install.sh
+make check
+make fuzz                 # needs clang; FUZZ_SECONDS=120 as in CI, 60 when not set
+make tidy                 # needs clang-tidy
 ```
 
 `make test` builds `build/barec` and the test runner `build/run-tests`, which links the same objects, and runs each test
@@ -24,6 +28,8 @@ in a forked child of its own, several at a time (`-j N` to choose how many). `ma
 name contains name. `make san` builds both into `build/san-test` with `-fsanitize=address,undefined` and leak detection
 and runs the whole suite there. Any sanitizer report fails the test that triggered it, whatever the exit status.
 `BAREC_TEST_KEEP=1` keeps the tests' folders for a look afterwards.
+
+With Nix, `nix flake check` runs `make test` in the build sandbox, and checks the NixOS module. CI does not run it.
 
 To test a binary built elsewhere, point the runner at it:
 
