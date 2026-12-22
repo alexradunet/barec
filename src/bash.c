@@ -150,10 +150,12 @@ char *tool_bash(Agent *a, const cJSON *args, long timeout, int k, bool *cancelle
     so.in = SPAWN_NULL;
     so.out = so.err = fd;
     so.envp = env.v;
-    char *argv[] = {"bash", "-lc", (char *)cmd, NULL};
+    char *script = xstrdup(cmd);                    /* execve takes its arguments as char *, not const */
+    char *argv[] = {"bash", "-lc", script, NULL};
     int stage = 0;
     pid_t pid = spawn_child(shell, argv, &so, &stage);
     int spawn_errno = errno;
+    free(script);
     env.n--;
     sl_free(&env);
     if (pid < 0 && stage) {

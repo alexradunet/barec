@@ -894,7 +894,7 @@ int run_capture(char *const argv[], const run_opts *opts, sb *out, sb *err) {
             timed_out = cancelled = true;
             break;
         }
-        if (deadline) {
+        if (deadline > 0) {
             double left = deadline - mono_s();
             if (left <= 0) {
                 timed_out = true;

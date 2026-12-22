@@ -227,7 +227,12 @@ t_proc *t_start(const t_opts *opts, const char *const *argv) {
     so.out = opts->out_path ? out_file : po[1];
     so.err = pe[1];
     so.envp = env.v;
-    pid_t pid = spawn_child(argv[0], (char *const *)argv, &so, NULL);
+    strlist args = {0};                 /* execve takes char *, the callers' literals are const */
+    for (const char *const *a = argv; *a; a++) sl_add(&args, *a);
+    sl_take(&args, NULL);
+    pid_t pid = spawn_child(args.v[0], args.v, &so, NULL);
+    args.n--;
+    sl_free(&args);
     sl_free(&env);
     if (pid < 0) {
         t_fail(__FILE__, __LINE__, "cannot start %s: %s", argv[0], strerror(errno));

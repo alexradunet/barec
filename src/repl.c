@@ -75,6 +75,7 @@ static struct termios g_termios;    /* the terminal as barec found it */
 /* readline is told not to catch signals (Ctrl-C is ours), so it no longer puts the terminal back when one ends barec:
    do it here, then die of the signal as before (the handler is reset, and the signal is held until it returns). */
 static void on_fatal(int sig) {
+    signal(sig, SIG_DFL);
     tcsetattr(0, TCSANOW, &g_termios);
     raise(sig);
 }
@@ -84,7 +85,6 @@ static void restore_terminal_on_exit(void) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = on_fatal;
-    sa.sa_flags = SA_RESETHAND;
     sigemptyset(&sa.sa_mask);
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGHUP, &sa, NULL);
@@ -421,7 +421,7 @@ static void send(Repl *r, const char *text) {
         return;
     }
     noecho = saved;
-    noecho.c_lflag &= ~ECHO;
+    noecho.c_lflag &= ~(tcflag_t)ECHO;
     if (tcsetattr(0, TCSANOW, &noecho) != 0) {
         say(r, "Could not disable terminal echo: %s", strerror(errno));
         return;

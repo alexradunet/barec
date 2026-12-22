@@ -53,7 +53,7 @@ typedef struct {
     /* a table, drawn when it ends */
     Row *rows;
     int nrows, ncols;
-    int *align;
+    MD_ALIGN *align;
     sb cell;
     bool in_cell;
 } Md;

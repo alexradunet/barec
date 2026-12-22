@@ -8,8 +8,10 @@ PREFIX ?= /usr/local
 CFLAGS ?= -O2 -g
 BUILD ?= build
 # -Wformat=2 checks every printf-style format, so none is built at run time; -Wimplicit-fallthrough wants a case that
-# runs into the next to say so.
-WARN = -std=c11 -Wall -Wextra -Werror -Wformat=2 -Wimplicit-fallthrough
+# runs into the next to say so. The rest catch what -Wall leaves: a name that hides another, a narrowing or
+# sign-changing conversion, a function without a prototype, a cast that drops const, a variable-length array.
+WARN = -std=c11 -Wall -Wextra -Werror -Wformat=2 -Wimplicit-fallthrough -Wshadow -Wconversion -Wstrict-prototypes \
+       -Wmissing-prototypes -Wcast-qual -Wvla -Wpointer-arith -Wundef
 DEFS = -D_XOPEN_SOURCE=700 -D_DEFAULT_SOURCE
 UNAME := $(shell uname -s)
 # _XOPEN_SOURCE hides the BSD calls (flock, ...) on macOS unless they are asked for, and the system readline there
