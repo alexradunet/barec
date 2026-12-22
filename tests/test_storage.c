@@ -63,6 +63,42 @@ TEST(a_session_that_cannot_be_written_runs_nothing) {
     fake_stop(srv);
 }
 
+/* A process per question adds up: a session start asks where the repository begins from half a dozen places. */
+TEST(starting_a_session_asks_git_once) {
+    char *work = t_path("work"), *stubs = t_path("bin"), *log = t_path("git.log"), *git = which("git");
+    mkdir_p(work, 0755);
+    REQUIRE(RUN(NULL, git, "init", "-q", work).status == 0);
+    char *body = fmt("echo asked >> '%s'\nexec \"%s\" \"$@\"", log, git), *root = fmt("git repository: %s\n", work);
+    t_stub(stubs, "git", body);
+    char *env = fmt("PATH=%s:%s", stubs, getenv("PATH"));
+    t_opts opts = {.cwd = work, .env = (const char *const[]){env, NULL}};
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    t_trust(work, NULL);
+    EXPECT_EXIT(BAREC_IN(&opts, "-p", "hi", "--api-base", fake_base(srv)), 0);
+    EXPECT_CONTAINS(t_content(fake_request(srv, 0), 1), root);
+    EXPECT_STR_EQ(t_read(log), "asked\n");
+    fake_stop(srv);
+}
+
+/* The answer that is kept must not outlive what it was about: a session can last longer than a repository. */
+TEST(a_repository_made_or_removed_later_is_noticed) {
+    char *outer = t_path("outer"), *inner = t_path("outer/inner"), *other = t_path("other");
+    mkdir_p(inner, 0755);
+    mkdir_p(other, 0755);
+    REQUIRE(RUN(NULL, "git", "init", "-q", outer).status == 0);
+    EXPECT_STR_EQ(git_root(inner), outer);
+    EXPECT_STR_EQ(git_root(inner), outer);
+    REQUIRE(RUN(NULL, "git", "init", "-q", inner).status == 0);
+    EXPECT_STR_EQ(git_root(inner), inner);
+    char *was = git_root(other);
+    EXPECT(!was || strcmp(was, inner));             /* another folder, another answer */
+    REQUIRE(RUN(NULL, "git", "init", "-q", other).status == 0);
+    EXPECT_STR_EQ(git_root(other), other);
+    char *git = path_join(inner, ".git");
+    REQUIRE(rm_rf(git) == 0);
+    EXPECT_STR_EQ(git_root(inner), outer);
+}
+
 /* ---- text ------------------------------------------------------------------------------------------------------ */
 TEST(ascii_json_of_invalid_utf8_has_replacement_characters) {
     cJSON *v = cJSON_Parse("\"a\xff\xe8\xaf b \xc3\xa9 \xed\xa0\x80 \xf0\x9f\x99\x82 \xc0\xaf\"");

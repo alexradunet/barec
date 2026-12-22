@@ -397,22 +397,72 @@ void drop_fixed_overrides(cJSON *overrides, strlist *flags) {
     }
 }
 
+/* The nearest folder from real up that holds a .git, or NULL when none does. */
+static char *git_top(const char *real) {
+    char *dir = xstrdup(real);
+    for (;;) {
+        char *git = path_join(dir, ".git"), *up = path_dir(dir);
+        bool here = path_exists(git), end = !strcmp(up, dir);
+        free(git);
+        if (here || end) {
+            free(up);
+            if (here) return dir;
+            free(dir);
+            return NULL;
+        }
+        free(dir);
+        dir = up;
+    }
+}
+
+/* Git's last answer: one session start asks for the same folder several times, and each question is a process. root is
+   NULL when cwd was outside any repository. Both strings are owned here and live until the next answer, or exit. */
+static struct {
+    char *cwd, *root;
+} git_answer;
+
+static bool same_root(const char *a, const char *b) {
+    return a && b ? !strcmp(a, b) : a == b;
+}
+
 /* A repository's own .git/config can name a command (core.fsmonitor) that git would run in a folder nobody has
    looked at yet. */
-char *git_root(const char *cwd) {
+static int git_ask(const char *cwd, char **root) {
     char *argv[] = {"git", "-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel", NULL};
     run_opts opts = {.cwd = cwd, .timeout_s = 5};
     sb out;
     sb_init(&out);
-    char *root = NULL;
-    if (run_capture(argv, &opts, &out, NULL) == 0) {
-        root = str_strip(out.s);
-        if (!*root) {
-            free(root);
-            root = NULL;
+    *root = NULL;
+    int rc = run_capture(argv, &opts, &out, NULL);
+    if (rc == 0) {
+        *root = str_strip(out.s);
+        if (!**root) {
+            free(*root);
+            *root = NULL;
         }
     }
     sb_free(&out);
+    return rc;
+}
+
+/* An answer is kept only when the .git folders on disk explain it, and used only while they still do: a repository
+   made or removed during a session is seen, and a git that failed for a reason of its own is asked again. */
+char *git_root(const char *cwd) {
+    char *real = real_path(cwd), *top = git_top(real), *root = NULL;
+    if (git_answer.cwd && !strcmp(git_answer.cwd, real) && same_root(git_answer.root, top)) {
+        free(real);
+        return top;
+    }
+    int rc = git_ask(real, &root);
+    if (rc >= 0 && same_root(root, top)) {
+        free(git_answer.cwd);
+        free(git_answer.root);
+        git_answer.cwd = real;
+        git_answer.root = top;
+        return root;
+    }
+    free(real);
+    free(top);
     return root;
 }
 
