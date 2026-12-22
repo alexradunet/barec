@@ -609,3 +609,32 @@ TEST(osc11_replies_are_incremental_and_classified) {
     };
     for (size_t i = 0; bad[i]; i++) EXPECT_INT_EQ(osc11_theme(bad[i], strlen(bad[i]), &used), OSC11_INVALID);
 }
+
+/* ---- ported from hax: control sequences, whole and in pieces of any size ---- */
+TEST(control_sequences_are_dropped_however_they_are_cut) {
+    static const char *const cases[][2] = {
+        {"a\033[1;31mred\033[0mb", "aredb"},
+        {"a\033]0;title\ab", "ab"},                                 /* OSC ended by BEL, by ST */
+        {"a\033]52;c;ZXZpbA==\033\\b", "ab"},                       /* a write to the clipboard */
+        {"a\033Pq#0\033\\b\033_apc\033\\c\033^pm\033\\d", "abcd"},  /* DCS, APC, PM */
+        {"a\033(Bb\033cc", "abc"},                                  /* a character set, a reset */
+        {"one\r\ntwo\rthree\b\f\v\016\017\177", "one\ntwothree"},
+        {"a\033[31\nb", "a\nb"},                                    /* unfinished: a newline ends it */
+        {"a\033]0;never ended\nb", "a\nb"},
+        {"caf\xc3\xa9 \xe2\x9c\x93", "caf\xc3\xa9 \xe2\x9c\x93"},
+        {"a\xc2\x9b" "31mb", "a31mb"},                              /* CSI as one character */
+        {"end\033[", "end"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        size_t len = strlen(cases[i][0]);
+        for (size_t step = 1; step <= len; step++) {
+            ControlFilter f = {0};
+            sb out;
+            sb_init(&out);
+            for (size_t at = 0; at < len; at += step)
+                strip_feed(&f, cases[i][0] + at, len - at < step ? len - at : step, &out);
+            EXPECT_STR_EQ(out.s, cases[i][1]);
+            sb_free(&out);
+        }
+    }
+}

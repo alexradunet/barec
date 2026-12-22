@@ -1117,3 +1117,31 @@ TEST(an_answer_that_cannot_be_written_is_not_a_success) {
         fake_stop(srv);
     }
 }
+
+/* ---- ported from hax and Freehand: a task that comes late, and replies with nothing in them ---- */
+TEST(a_task_from_a_slow_pipe_is_waited_for) {
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    char *line = fmt("(sleep 0.4; printf 'first '; sleep 0.4; echo second) | '%s' -p - --api-base %s", t_barec_bin(),
+                     fake_base(srv));
+    EXPECT_EXIT(RUN(NULL, "sh", "-c", line), 0);
+    EXPECT_CONTAINS(t_content(fake_request(srv, 0), 1), "first second");
+    fake_stop(srv);
+}
+
+/* The model empties an old reply in its transcript: most servers refuse an assistant message with nothing in it. */
+static cJSON *empty_a_reply(int k, const cJSON *body, void *ctx) {
+    (void)k, (void)body, (void)ctx;
+    char *d = t_last_session();
+    return t_bash(fmt("f=%s/transcript.json\nsed 's/an old reply//' \"$f\" > \"$f.new\" && mv \"$f.new\" \"$f\"", d));
+}
+
+TEST(an_assistant_message_with_nothing_in_it_is_not_sent) {
+    fake_chat *srv = FAKE("{'content': 'an old reply'}", "{}", "{'content': 'done'}");
+    EXPECT_EXIT(ONE(srv, "one"), 0);
+    fake_on(srv, 1, empty_a_reply, NULL);
+    EXPECT_EXIT(BAREC("-c", "-p", "two"), 0);
+    EXPECT_CONTAINS(t_dump(fake_request(srv, 1)), "an old reply");
+    const cJSON *sent = fake_request(srv, 2);
+    EXPECT_STR_EQ(t_roles(sent), "system,user,user,user,assistant,tool,user,user");     /* only the new one */
+    fake_stop(srv);
+}

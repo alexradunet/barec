@@ -423,6 +423,7 @@ TEST(a_streamed_tool_call_that_is_a_list_is_survived) {
     EXPECT_INT_EQ(cJSON_GetArraySize(cJSON_GetObjectItem(message, "tool_calls")), 1);
     cJSON_Delete(message);
 }
+
 /* ---- ported from other harnesses: Freehand (keys, stalls, redirects, detached jobs) and hax (bash, streams) ---- */
 TEST(whitespace_around_the_key_is_not_sent) {
     /* a key read from a file ends in a newline, which would end the request's headers in the middle */
@@ -446,4 +447,149 @@ TEST(a_key_with_a_line_break_is_refused_and_not_shown) {
     EXPECT_EXIT(r, 1);
     EXPECT_CONTAINS(r.err, why);
     fake_stop(srv);
+}
+
+TEST(a_redirect_is_not_followed_with_the_key) {
+    fake_chat *other = FAKE("{'content': 'stolen'}");
+    char *entry = fmt("{'error': 307, 'payload': {}, 'headers': {'Location': '%s/chat/completions'}}",
+                      fake_base(other));
+    fake_chat *srv = FAKE(entry);
+    t_opts opts = {.env = (const char *const[]){"MY_KEY=sk-test-1", NULL}};
+    t_result r = BAREC_IN(&opts, "-p", "x", "--api-base", fake_base(srv), "--api-key-env", "MY_KEY");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "HTTP 307");
+    EXPECT_INT_EQ(fake_count(other), 0);
+    fake_stop(srv);
+    fake_stop(other);
+}
+
+/* Answers the first request with a stream that sends a comment every 0.2s for 1.6s, or nothing, before its reply;
+   and a second request at once. */
+typedef struct {
+    int listener;
+    bool pings;
+} slow_stream;
+
+static void *answer_slowly(void *arg) {
+    const slow_stream *how = arg;
+    static const char head[] = "HTTP/1.0 200 OK\r\nContent-Type: text/event-stream\r\n\r\n: ping\n\n";
+    static const char reply[] = "data: {\"choices\":[{\"delta\":{\"content\":\"%s\"},\"finish_reason\":\"stop\"}]}\n\n"
+                                "data: [DONE]\n\n";
+    signal(SIGPIPE, SIG_IGN);                       /* barec hangs up on the silent one */
+    for (int k = 0; k < 2; k++) {
+        int conn = accept(how->listener, NULL, NULL);
+        if (conn < 0) return NULL;
+        char buf[65536];
+        if (read(conn, buf, sizeof buf) < 0 || write(conn, head, sizeof head - 1) < 0) {}
+        for (int i = 0; k == 0 && i < 8; i++) {
+            sleep_s(0.2);
+            if (how->pings && write(conn, ": ping\n\n", 8) < 0) {}
+        }
+        char *text = str_replace(reply, "%s", k ? "asked again" : "slow but whole");
+        if (write(conn, text, strlen(text)) < 0) {}
+        free(text);
+        shutdown(conn, SHUT_WR);
+        while (read(conn, buf, sizeof buf) > 0) {}
+        close(conn);
+    }
+    return NULL;
+}
+
+/* A local server pings while it reads a long prompt, which can take longer than any limit on silence: those comments
+   keep the request alive. A stream that sends nothing at all is cut and asked again. */
+TEST(pings_keep_a_slow_stream_alive_and_silence_does_not) {
+    t_settings("{'stream_idle_timeout_ms': 800, 'context_window': 8192}");
+    for (int pings = 0; pings < 2; pings++) {
+        struct sockaddr_in at = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+        socklen_t len = sizeof at;
+        slow_stream how = {socket(AF_INET, SOCK_STREAM, 0), pings};
+        REQUIRE(bind(how.listener, (struct sockaddr *)&at, sizeof at) == 0 && listen(how.listener, 4) == 0 &&
+                getsockname(how.listener, (struct sockaddr *)&at, &len) == 0);
+        pthread_t server;
+        REQUIRE(pthread_create(&server, NULL, answer_slowly, &how) == 0);
+        pthread_detach(server);
+        char *base = fmt("http://127.0.0.1:%d/v1", ntohs(at.sin_port));
+        t_result r = BAREC("-p", "x", "--json", "--api-base", base, "--model", "m");
+        EXPECT_EXIT(r, 0);
+        cJSON *all = t_events(r.out, NULL);
+        EXPECT_STR_EQ(jstr(cJSON_GetArrayItem(all, cJSON_GetArraySize(all) - 1), "summary"),
+                      pings ? "slow but whole" : "asked again");
+        EXPECT_INT_EQ(cJSON_GetArraySize(t_events(r.out, "retry")), pings ? 0 : 1);
+    }
+}
+
+TEST(an_error_inside_a_stream_drops_the_half_reply) {
+    fake_chat *srv = FAKE("{'cut': [{'choices': [{'index': 0, 'delta': {'content': 'Half'}}]}, "
+                          "{'error': {'message': 'slot was lost', 'code': 500}}]}", "{'content': 'whole'}");
+    t_result r = ONE(srv, "do it");
+    EXPECT_EXIT(r, 0);
+    EXPECT_STR_EQ(r.out, "whole\n");
+    EXPECT_INT_EQ(fake_count(srv), 2);
+    EXPECT_LACKS(t_dump(t_transcript(t_last_session())), "Half");
+    fake_stop(srv);
+}
+
+TEST(what_a_stream_sends_beside_its_reply_is_ignored) {
+    cJSON *message = assembled("data: not json\n\ndata: []\n\ndata: {}\n\ndata: {\"choices\":null}\n\n"
+                               "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n"
+                               "data: {\"choices\":[{\"delta\":{\"content\":null,\"tool_calls\":null}}]}\n\n"
+                               "data: {\"choices\":[{\"delta\":{\"content\":\"b\"},\"finish_reason\":\"stop\"}]}\n\n"
+                               "data: [DONE]\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n", 5);
+    EXPECT_JSON_EQ(message, "{'role': 'assistant', 'content': 'ab'}");
+    cJSON_Delete(message);
+}
+
+static cJSON *give(int k, const cJSON *body, void *ctx) {
+    (void)k, (void)body;
+    return t_bash(ctx);
+}
+
+/* Runs one command as the model would; what it is told, without the time taken. */
+static char *ran(const char *command) {
+    fake_chat *srv = FAKE("{}", "{'content': 'ok'}");
+    char *text = xstrdup(command);
+    fake_on(srv, 0, give, text);
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    char *result = t_stable(tool_result(fake_request(srv, 1), 0), NULL);
+    fake_stop(srv);
+    free(text);
+    return result;
+}
+
+TEST(how_a_command_ended_is_always_said) {
+    static const char *const cases[][2] = {
+        {"true", "[exit 0, 0.0s]"},                                 /* nothing written */
+        {"exec >&- 2>&-; exit 4", "[exit 4, 0.0s]"},                /* its output closed before it ended */
+        {"kill -TERM $$", "[exit -15, 0.0s]"},
+        {"yes | head -n 1; echo ${PIPESTATUS[0]}", "y\n141\n[exit 0, 0.0s]"},   /* SIGPIPE has its usual effect */
+        {"cat; echo end", "end\n[exit 0, 0.0s]"},                   /* no input to wait for */
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) EXPECT_STR_EQ(ran(cases[i][0]), cases[i][1]);
+}
+
+TEST(a_command_reaches_bash_exactly_as_written) {
+    EXPECT_STR_EQ(ran("cat <<'EOF'\na\\b \"c\" 'd' $HOME `e` \\\\ %s\t\xe2\x9c\x93\nEOF\n"),
+                  "a\\b \"c\" 'd' $HOME `e` \\\\ %s\t\xe2\x9c\x93\n[exit 0, 0.0s]");
+}
+
+TEST(a_command_too_long_for_the_system_says_so) {
+    enum { LONG = 3 << 20 };                        /* over the limit of one argument on Linux, of all on macOS */
+    char *command = xmalloc(LONG + 1);
+    memset(command, ' ', LONG);
+    memcpy(command, "true #", 6);
+    command[LONG] = 0;
+    char *result = ran(command);
+    EXPECT_CONTAINS(result, "Argument list too long");
+    EXPECT(ends_with(result, "[exit 127, 0.0s]"));
+}
+
+/* What the tool description tells the model to do with a job that should keep running. */
+TEST(a_detached_job_does_not_hold_the_turn_and_outlives_it) {
+    double began = mono_s();
+    char *result = ran("nohup sleep 60 > job.log 2>&1 & echo $!"), *end;
+    EXPECT(mono_s() - began < 20);
+    long pid = strtol(result, &end, 10);
+    REQUIRE(pid > 1 && !strcmp(end, "\n[exit 0, 0.0s]"));
+    EXPECT(kill((pid_t)pid, 0) == 0);
+    kill((pid_t)pid, SIGKILL);
 }

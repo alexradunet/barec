@@ -1026,3 +1026,23 @@ TEST(replies_are_formatted_unless_markdown_is_off) {
     EXPECT_INT_EQ(t_term_wait(t, 0), 0);
     fake_stop(srv);
 }
+
+/* ---- ported from hax: a command and the terminal ---- */
+TEST(a_command_that_asks_the_terminal_gets_no_answer_and_ends) {
+    /* ssh and sudo read a password from /dev/tty: on barec's own terminal that would take the person's typing, or
+       stop the command until its time is up */
+    fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'cat; cat /dev/tty; echo ended'}]]}",
+                          "{'content': 'ok'}");
+    trust_with(t_tmp(), srv);
+    t_term *t = in(NULL, NULL);
+    t_expect(t, "> ", 0);
+    double began = mono_s();
+    t_line(t, "go");
+    t_expect_before(t, END, 0);
+    EXPECT(mono_s() - began < 15);
+    char *told = t_dump(fake_request(srv, 1));
+    EXPECT_CONTAINS(told, "/dev/tty");
+    EXPECT_CONTAINS(told, "ended\\n[exit 0");
+    leave(t);
+    fake_stop(srv);
+}

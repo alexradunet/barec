@@ -312,3 +312,60 @@ TEST(sb_add_aborts_when_the_length_overflows) {
     EXPECT(pid > 0 && waitpid(pid, &st, 0) == pid);
     EXPECT(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
 }
+
+/* ---- ported from hax: bytes that are not UTF-8, folders, and what servers answer errors with ---- */
+#define FFFD "\xef\xbf\xbd"
+
+TEST(only_well_formed_utf8_is_kept) {
+    static const struct {
+        const char *in, *want;
+        size_t n;
+    } cases[] = {
+        {"\x80", FFFD, 1},                                          /* a continuation with nothing before it */
+        {"\xc0\xaf", FFFD FFFD, 2},                                 /* overlong: '/' in two bytes */
+        {"\xe0\x80\xaf", FFFD FFFD FFFD, 3},                        /* and in three */
+        {"\xed\xa0\x80", FFFD FFFD FFFD, 3},                        /* a surrogate */
+        {"\xf4\x90\x80\x80", FFFD FFFD FFFD FFFD, 4},               /* past U+10FFFF */
+        {"\xf0\x9f\x99", FFFD FFFD FFFD, 3},                        /* cut off at the end */
+        {"\xe2\x82" "A", FFFD FFFD "A", 3},                         /* cut off by another character */
+        {"a\0b", "a" FFFD "b", 3},
+        {"\xc3\xa9\xe2\x82\xac\xf0\x9f\x99\x82", "\xc3\xa9\xe2\x82\xac\xf0\x9f\x99\x82", 9},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        char *clean = utf8_clean(cases[i].in, cases[i].n);
+        EXPECT_STR_EQ(clean, cases[i].want);
+        free(clean);
+    }
+}
+
+TEST(mkdir_p_makes_what_is_missing_and_reports_a_file_in_the_way) {
+    char *deep = t_path("a/b/c/"), *file = t_path("file"), *under = t_path("file/x/y"), *link = t_path("link");
+    char *through = t_path("link/new"), *made = t_path("a/new");
+    EXPECT(mkdir_p(deep, 0755) == 0 && is_dir(deep));
+    EXPECT(mkdir_p(deep, 0755) == 0);
+    t_write(file, "x");
+    EXPECT(mkdir_p(under, 0755) != 0);
+    char *a = t_path("a");
+    REQUIRE(symlink(a, link) == 0);
+    EXPECT(mkdir_p(through, 0755) == 0 && is_dir(made));
+}
+
+TEST(an_error_body_is_read_whatever_its_shape) {
+    static const char *const cases[][2] = {
+        {"{\"error\": {\"message\": \"m\", \"code\": 5}}", "m"},
+        {"{\"error\": \"plain\"}", "plain"},
+        {"{\"message\": \"top\"}", "top"},
+        {"{\"detail\": \"fastapi\"}", "fastapi"},
+        {"[{\"error\": {\"message\": \"listed\"}}]", "listed"},
+        {"<html><head><title>502 Bad Gateway</title></head><body><h1>x</h1></body></html>", "502 Bad Gateway"},
+        {"<html><body><h1>Oops</h1></body></html>", "Oops"},
+        {"", "no details"},
+        {"<br>", "no details"},
+        {NULL, "no details"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        char *detail = error_detail(cases[i][0]);
+        EXPECT_STR_EQ(detail, cases[i][1]);
+        free(detail);
+    }
+}

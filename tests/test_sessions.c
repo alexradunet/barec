@@ -699,3 +699,82 @@ TEST(a_session_whose_transcript_cannot_be_read_is_not_opened_empty) {
     EXPECT(!hidden_in_sessions());
     fake_stop(srv);
 }
+
+/* ---- ported from Freehand and hax: trust, skills and session folders ---- */
+TEST(looking_at_a_folder_runs_nothing_from_it) {
+    /* git would run the command core.fsmonitor names, from the repository's own .git/config */
+    char *repo = project(), *ran = t_path("fsmonitor-ran"), *command = fmt("touch %s; false", ran);
+    EXPECT_EXIT(RUN(NULL, "git", "-C", repo, "config", "core.fsmonitor", command), 0);
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    t_opts there = {.cwd = repo};
+    EXPECT_EXIT(BAREC_IN(&there, "-p", "go", "--api-base", fake_base(srv)), 0);
+    EXPECT_EXIT(BAREC_IN(&there, "skills"), 0);
+    EXPECT_EXIT(BAREC_IN(&there, "sessions"), 0);
+    EXPECT(!path_exists(ran));
+    fake_stop(srv);
+}
+
+TEST(a_trust_entry_that_is_neither_answer_is_not_trust) {
+    static const char *const values[] = {"'yes'", "'Trusted'", "true", "1", "{'trusted': true}", "null"};
+    for (size_t i = 0; i < sizeof values / sizeof *values; i++) {
+        char *settings = fmt("{'projects': {'%s': %s}}", t_tmp(), values[i]);
+        t_settings(settings);
+        EXPECT_INT_EQ(trust_level(t_tmp()), -1);
+        free(settings);
+    }
+    t_settings("{'projects': 'trusted'}");
+    EXPECT(trust_level(t_tmp()) != 1);
+    t_trust(t_tmp(), NULL);
+    EXPECT_INT_EQ(trust_level(t_tmp()), 1);
+}
+
+TEST(front_matter_is_read_as_people_write_it) {
+    char *mine = path_join(t_home(), "skills");
+    skill(mine, "crlf", "name: crlf\r\ndescription: Windows line ends\r");
+    skill(mine, "quoted", "description: 'it: has a colon'\n# description: a comment");
+    skill(mine, "block", "description: |-\n  first\n  second\nother: x");
+    skill(mine, "off-yes", "description: hidden one\ndisable-model-invocation: Yes");
+    skill(mine, "off-quoted", "description: hidden two\ndisable-model-invocation: \"true\"");
+    skill(mine, "on", "description: shown\ndisable-model-invocation: false");
+    char *bare = path_join(mine, "bare/SKILL.md"), *empty = path_join(mine, "empty-folder");
+    t_write(bare, "No front matter at all.\n");
+    mkdir_p(empty, 0755);
+    char *text = context_block(t_tmp(), false);
+    EXPECT_CONTAINS(text, "\n- crlf: Windows line ends (");
+    EXPECT_CONTAINS(text, "\n- quoted: it: has a colon (");
+    EXPECT_CONTAINS(text, "\n- block: first second (");
+    EXPECT_CONTAINS(text, "\n- on: shown (");
+    EXPECT_CONTAINS(text, "bare/SKILL.md");
+    EXPECT_LACKS(text, "hidden one");
+    EXPECT_LACKS(text, "hidden two");
+    EXPECT_LACKS(text, "empty-folder");
+}
+
+TEST(a_session_with_a_broken_state_does_not_hide_the_others) {
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    EXPECT_EXIT(BAREC("-p", "the healthy one", "--api-base", fake_base(srv)), 0);
+    static const char *const states[] = {"", "{", "[]", "\"x\"", "{\"turn\": \"many\", \"cwd\": 5}"};
+    for (size_t i = 0; i < sizeof states / sizeof *states; i++) {
+        char *rel = fmt("sessions/20260101-00000%zu-abcdef/state.json", i), *path = path_join(t_home(), rel);
+        t_write(path, states[i]);
+        free(rel);
+        free(path);
+    }
+    t_result r = BAREC("sessions", "--all");
+    EXPECT_EXIT(r, 0);
+    EXPECT_CONTAINS(r.out, "the healthy one");
+    fake_stop(srv);
+}
+
+TEST(deleting_a_session_follows_no_link_out_of_it) {
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    EXPECT_EXIT(BAREC("-p", "x", "--api-base", fake_base(srv)), 0);
+    char *d = t_last_session(), *outside = t_path("outside"), *kept = t_path("outside/kept.txt");
+    char *link = path_join(d, "log/link");
+    t_write(kept, "mine");
+    REQUIRE(symlink(outside, link) == 0);
+    EXPECT_EXIT(BAREC("sessions", "rm", path_base(d), "-y"), 0);
+    EXPECT(!path_exists(d));
+    EXPECT_STR_EQ(t_read(kept), "mine");
+    fake_stop(srv);
+}
