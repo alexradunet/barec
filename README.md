@@ -41,7 +41,8 @@ vendored cJSON and md4c.
 
 ## Install
 
-You need a C compiler, GNU make (`gmake` on the BSDs), and the libcurl and readline headers. Linux, macOS and the BSDs are supported.
+You need a C compiler, GNU make (`gmake` on the BSDs), and the libcurl and readline headers. Every change is tested on
+Linux and macOS; barec is written to build on the BSDs too, but nothing tests it there.
 
 ```sh
 sudo apt-get install build-essential libcurl4-openssl-dev libreadline-dev   # Debian, Ubuntu

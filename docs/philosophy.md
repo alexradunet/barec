@@ -140,8 +140,8 @@ does a job well, barec uses it: `$EDITOR` for the transcript, your own shell for
 libc, libcurl, readline and the vendored cJSON and md4c. md4c, a CommonMark parser in one C file, is the one
 exception made since: drawing a reply's Markdown well needs a whole parser, and a vendored file adds no system
 package. Each dependency is a lasting cost to every build, port and audit, so
-the default answer to a new library is no. Code builds with `-std=c11 -Wall -Wextra -Werror` on Linux, macOS and the
-BSDs.
+the default answer to a new library is no. Code builds with `-std=c11 -Wall -Wextra -Werror` on Linux and macOS,
+which CI tests, and is written to build on the BSDs, which it does not.
 
 ## The bar for a new feature
 
