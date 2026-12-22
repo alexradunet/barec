@@ -16,6 +16,16 @@ typedef struct {
     bool idle, cancelled;
 } transfer;
 
+/* The status of an "HTTP/1.1 200 OK" line, 0 for another header. curl's buffer has no NUL at its end, so nothing here
+   reads past len. */
+static int status_of(const char *line, size_t len) {
+    const char *at = len >= 5 && !strncasecmp(line, "HTTP/", 5) ? memchr(line, ' ', len) : NULL, *end = line + len;
+    int status = 0;
+    if (at)
+        for (at++; at < end && *at >= '0' && *at <= '9' && status < 1000; at++) status = status * 10 + (*at - '0');
+    return status;
+}
+
 static size_t on_header(char *data, size_t size, size_t n, void *ctx) {
     transfer *t = ctx;
     size_t len = size * n;
@@ -26,8 +36,7 @@ static size_t on_header(char *data, size_t size, size_t n, void *ctx) {
                   {"retry-after:", offsetof(http_result, retry_after)}};
     t->last_data = mono_s();
     /* "HTTP/1.1 100 Continue" is not an answer yet: only a final status means the server took the request */
-    const char *code = len >= 5 && !strncasecmp(data, "HTTP/", 5) ? memchr(data, ' ', len) : NULL;
-    if (code && strtol(code + 1, NULL, 10) >= 200) t->res->started = true;
+    if (status_of(data, len) >= 200) t->res->started = true;
     for (size_t i = 0; i < sizeof wanted / sizeof wanted[0]; i++) {
         size_t k = strlen(wanted[i].name);
         if (len > k && !strncasecmp(data, wanted[i].name, k)) {
