@@ -3,6 +3,15 @@
 This plan turns the C port of Freehand into barec, a project of its own whose approach is set out in
 [philosophy.md](philosophy.md). It records the decisions made and the order of the work. All six phases are done.
 
+Some of what the phases added or kept was removed later. The text below is left as it was carried out; as of today:
+
+- **Sessions:** `journal.jsonl` and `outputs/` gave way to `state.json`, `lock` and `log/` ([sessions.md](sessions.md)).
+  `--json` prints events that are not stored.
+- **Inside a session:** `/effort`, `/model`, `/context` through `$PAGER`, the `fzf` key and the notice when a turn ends
+  are gone. `--effort`, `--model`, Tab completion of `@path` and `/edit` stay.
+- **Commands:** `trace`, `doctor`, `check`, `gc` and the Markdown export are gone.
+- **Tests:** they are C now (`tests/test_*.c`), so the Python files and `uv run pyflakes tests` no longer apply.
+
 ## Decisions
 
 | Question | Decision |
@@ -87,7 +96,7 @@ Done. The binary, headers, variables, docs and CI say `barec`; paths follow XDG.
 
 ### 3. Simplify
 
-Done. One settings table, one command table each, shared helpers, and `--json` streams the journal.
+Done. One settings table, one command table each, shared helpers, and `--json` streams the journal (since removed).
 
 These changes do not alter what the model sees:
 
@@ -113,6 +122,7 @@ These changes do not alter what the model sees:
 ### 4. Add
 
 Done. Exit statuses, `/props` detection, `--effort`, `@path` with `fzf`, the notice and `/context` in `$PAGER`.
+Of these, `fzf`, the notice and `/context` were removed later.
 
 Each item comes with tests against the fake server:
 
