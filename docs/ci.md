@@ -13,6 +13,9 @@ The tests are C (`tests/test_*.c`, their API in `tests/t.h`). They run the built
 server (`tests/fake_chat.c`), or call barec's own functions; none needs a model or network access beyond localhost. What
 the model is sent is compared byte for byte with recordings in `tests/golden/`.
 
+[Release](../.github/workflows/release.yml) builds the static binaries ([releasing.md](releasing.md)). It runs the whole
+suite against each, then tries it on Debian, Fedora and openSUSE.
+
 ## Running the same checks locally
 
 ```bash

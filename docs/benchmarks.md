@@ -6,9 +6,10 @@ benchmark adapter of its own; a benchmark harness runs it as a command, headless
 
 ## Getting the binary into a task container
 
-`barec` links dynamically against libcurl and readline (and the C library), so a binary built on one system runs
-in a container only when the container has compatible versions of those libraries. Two ways that work:
+`barec` built from source links dynamically against libcurl and readline (and the C library), so it runs
+in another container only when the container has compatible versions of those libraries. Three ways that work:
 
+- **Use a released binary** ([README](../README.md#install)): it is static and runs in any Linux container.
 - **Build it in the container**, with a C compiler, make and the libcurl and readline headers (on Debian and Ubuntu:
   `build-essential libcurl4-openssl-dev libreadline-dev`; on Alpine: `build-base curl-dev readline-dev`), from a
   checkout:

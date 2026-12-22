@@ -41,7 +41,19 @@ vendored cJSON and md4c.
 
 ## Install
 
-barec is built from source, which takes a few seconds. You need a C compiler, GNU make (`gmake` on the BSDs), the
+On any Linux, x86_64 or arm64, download the static binary of the latest release. It needs only `bash` and the CA
+certificates most systems have (`ca-certificates`):
+
+```sh
+wget -qO- https://github.com/alexradunet/barec/releases/latest/download/barec-linux-$(uname -m).tar.gz | tar -xz
+install -Dm755 barec-linux-$(uname -m)/barec ~/.local/bin/barec
+```
+
+GNU readline is linked into that binary, so it is distributed under the GPL, version 3; barec's own code stays MIT.
+
+### From source
+
+It takes a few seconds. You need a C compiler, GNU make (`gmake` on the BSDs), the
 libcurl and readline headers, and `bash`, which runs the model's commands:
 
 ```sh
@@ -68,7 +80,7 @@ curl -LsSf https://raw.githubusercontent.com/alexradunet/barec/main/install.sh |
 wget -qO- https://raw.githubusercontent.com/alexradunet/barec/main/install.sh | sh     # Alpine has no curl at first
 ```
 
-The binary is linked against the system's libcurl, readline and C library, so build it on the distribution that will
+A binary built this way is linked against the system's libcurl, readline and C library, so build it on the distribution that will
 run it: one built on Debian does not run on Alpine, which has musl instead of glibc. On Alpine, `apk add libcurl
 readline bash` is all it needs to run, so the build packages can go afterwards.
 

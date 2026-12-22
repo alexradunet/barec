@@ -1,0 +1,68 @@
+name: Release
+
+# A version tag builds the binaries and drafts a release with them. A push to a branch that changes how they are built
+# builds and tries them, and publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    paths: [.github/workflows/release.yml, .github/scripts/release_build.sh]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Static binary (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - {arch: x86_64, os: ubuntu-24.04}
+          - {arch: aarch64, os: ubuntu-24.04-arm}
+    env:
+      NAME: barec-linux-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag is the version in src/barec.h
+        if: github.ref_type == 'tag'
+        run: grep -qxF "#define BAREC_VERSION \"${GITHUB_REF_NAME#v}\"" src/barec.h
+      - name: Build and test in Alpine
+        run: docker run --rm -v "$PWD":/src -w /src alpine:3.25 sh .github/scripts/release_build.sh
+      # Each keeps its certificates in a place of its own. A server without the API answers with an HTTP error, which is
+      # enough to see that the connection was made.
+      - name: Try it on other distributions
+        run: |
+          tar -xzf "dist/$NAME.tar.gz" -C "$RUNNER_TEMP"
+          for image in fedora:latest opensuse/tumbleweed:latest buildpack-deps:stable-curl; do
+            said="$(docker run --rm -v "$RUNNER_TEMP/$NAME/barec":/usr/local/bin/barec:ro "$image" \
+              sh -c 'barec --version && ! barec --api-base https://example.com/v1 models 2>&1')"
+            echo "$image: $said"
+            case "$said" in *"HTTP 4"*) ;; *) exit 1 ;; esac
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.NAME }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  draft:
+    name: Draft the release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          gh run download "$GITHUB_RUN_ID" --dir built
+          mkdir dist && mv built/*/*.tar.gz dist/
+          cd dist && sha256sum -- *.tar.gz > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "barec ${GITHUB_REF_NAME#v}" \
+            --notes "Write the notes from CHANGELOG.md." -- *
