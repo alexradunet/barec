@@ -2,7 +2,11 @@
    always was. Events go straight to render_event on a memory stream. */
 #include "t.h"
 
+#include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
 
 typedef struct {
     Renderer r;
@@ -27,10 +31,14 @@ static const char *screen_text(Screen *s) {
     return s->buf;
 }
 
-static void feed(Screen *s, const char *kind, const char *json) {
+static void event(Renderer *r, const char *kind, const char *json) {
     cJSON *data = J(json);
-    render_event(&s->r, kind, data);
+    render_event(r, kind, data);
     cJSON_Delete(data);
+}
+
+static void feed(Screen *s, const char *kind, const char *json) {
+    event(&s->r, kind, json);
 }
 
 static void result(Screen *s, const char *text) {
@@ -394,7 +402,7 @@ TEST(the_working_row_starts_where_the_next_block_will) {
 
 /* ---- Markdown -------------------------------------------------------------------------------------------------- */
 static char *md_plain(const char *text) {
-    MdLook look = {.color = false, .accent = "36", .rail = "2;36", .width = 40};
+    MdLook look = {.color = false, .accent = "36", .rail = "2;36", .width = 80};
     return markdown_render(text, strlen(text), &look);
 }
 
@@ -439,6 +447,75 @@ TEST(markdown_reply_color_yields_to_accents) {
     EXPECT_CONTAINS(got, "\033[0;36mc\033[0;34m");
     EXPECT(ends_with(got, "\033[0m\n"));                                      /* no color leaks past the reply */
     free(got);
+}
+
+static char *md_at(const char *text, int width, bool color) {
+    MdLook look = {.color = color, .accent = "36", .rail = "2;36", .width = width};
+    return markdown_render(text, strlen(text), &look);
+}
+
+TEST(markdown_breaks_long_lines_between_words) {
+    EXPECT_STR_EQ(md_at("one two three four five six\n", 20, false), "one two three four\nfive six\n");
+    /* the next line keeps the item's indent and the quote's rail */
+    EXPECT_STR_EQ(md_at("- one two three four five six\n", 20, false),
+                  "\xe2\x80\xa2 one two three four\n  five six\n");
+    EXPECT_STR_EQ(md_at("> one two three four five six\n", 20, false),
+                  "\xe2\x94\x82 one two three four\n\xe2\x94\x82 five six\n");
+    /* a word made of two spans is one word, and a character of several bytes is one column */
+    EXPECT_STR_EQ(md_at("aaaa bbbb **cc**dd eeee ffff\n", 12, false), "aaaa bbbb\nccdd eeee\nffff\n");
+    EXPECT_STR_EQ(md_at("\xc3\xa9\xc3\xa9 \xc3\xa9\xc3\xa9\n", 3, false), "\xc3\xa9\xc3\xa9\n\xc3\xa9\xc3\xa9\n");
+    /* what has no space to break at is the terminal's; code is as it was written; no width, no breaks */
+    EXPECT_STR_EQ(md_at("abcdefghijklmnop qr\n", 5, false), "abcdefghijklmnop\nqr\n");
+    EXPECT_STR_EQ(md_at("```\none two three four five six\n```\n", 20, false),
+                  "\xe2\x96\x8e one two three four five six\n");
+    EXPECT_STR_EQ(md_at("one two three four five six\n", 0, false), "one two three four five six\n");
+    /* a style goes on after the break, and does not run over the line's end */
+    EXPECT_STR_EQ(md_at("aaaa **bbbb cccc** dd\n", 9, true),
+                  "aaaa \033[0;1mbbbb\033[0m\n\033[0;1mcccc\033[0m dd\n");
+}
+
+/* A renderer on a pseudo-terminal 20 columns wide: only a terminal has a width to break lines at. */
+static int narrow_open(Renderer *r) {
+    int master = posix_openpt(O_RDWR | O_NOCTTY);
+    REQUIRE(master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0);
+    REQUIRE(fcntl(master, F_SETFL, O_NONBLOCK) == 0);          /* reading it stops at what was shown */
+    int slave = open(ptsname(master), O_RDWR | O_NOCTTY);
+    REQUIRE(slave >= 0);
+    struct winsize ws = {.ws_col = 20, .ws_row = 10};
+    REQUIRE(ioctl(slave, TIOCSWINSZ, &ws) == 0);
+    render_init(r, fdopen(slave, "w"), NULL);
+    r->color = false;
+    return master;
+}
+
+/* What it has shown since it was last asked, without the terminal's carriage returns. */
+static char *narrow_shown(Renderer *r, int master) {
+    char buf[1024];
+    size_t len = 0;
+    fflush(r->out);
+    for (ssize_t n; (n = read(master, buf + len, sizeof buf - 1 - len)) > 0;) len += (size_t)n;
+    buf[len] = 0;
+    return str_replace(buf, "\r", "");
+}
+
+TEST(raw_text_breaks_between_words_as_it_streams) {
+    Renderer r;
+    int master = narrow_open(&r);
+    r.markdown = false;
+    event(&r, "reasoning", "{'delta': 'one two three fo'}");
+    EXPECT_STR_EQ(narrow_shown(&r, master), "one two three");      /* "fo" may go on: held */
+    event(&r, "reasoning", "{'delta': 'ur five six'}");
+    event(&r, "text", "{'delta': 'seven eight nine ten eleven abcdefghijklmnopqrstuvwxyz'}");
+    render_close_line(&r);
+    EXPECT_STR_EQ(narrow_shown(&r, master), " four\nfive six\n\nseven eight nine ten\neleven\n"
+                                            "abcdefghijklmnopqrstuvwxyz\n");
+    r.markdown = true;                                              /* the formatted reply has the same width */
+    event(&r, "reasoning", "{'delta': 'hm'}");
+    event(&r, "text", "{'delta': '- one two three four five six'}");
+    render_stop(&r);
+    EXPECT_STR_EQ(narrow_shown(&r, master), "\nhm\n\n\xe2\x80\xa2 one two three four\n  five six\n");
+    fclose(r.out);
+    close(master);
 }
 
 TEST(a_markdown_reply_is_drawn_a_block_at_a_time) {

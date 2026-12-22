@@ -198,7 +198,7 @@ void render_stop(Renderer *r) {
         spin_started = spin_stop = false;
     }
     if (spin_r == r) spin_r = NULL;
-    if (r->md.len) render_close_line(r);                 /* stopping must not drop the last held-back text */
+    if (r->md.len || r->held.len) render_close_line(r);  /* stopping must not drop the last held-back text */
     sb_free(&r->md);
 }
 
@@ -226,12 +226,16 @@ void render_busy(Renderer *r, const char *label) {
     pthread_mutex_unlock(&spin_lock);
 }
 
+static void raw_flush(Renderer *r);
+
 void render_close_line(Renderer *r) {
     render_markdown_flush(r);
     unbusy(r);
+    raw_flush(r);
     if (r->midline) fputs(r->color && r->thinking ? "\033[0m\n" : "\n", r->out);
     if (r->midline) r->newlines = 1;
     r->midline = r->thinking = false;
+    r->col = 0;
     fflush(r->out);
 }
 
@@ -491,20 +495,76 @@ static void stream_raw(Renderer *r, const char *delta, bool thinking) {
     }
 }
 
+/* The columns raw text has on a terminal, beside the thinking mark; 0 when not a terminal: nothing is wrapped. */
+static int raw_width(const Renderer *r, bool thinking) {
+    int cols = columns(r), mark = thinking && r->color && !r->interactive ? (int)utf8_len(THINK_MARK) : 0;
+    return cols > mark ? cols - mark : 0;
+}
+
+/* The held word goes to out: on the line as it is, or on the next one when it would cross the terminal's edge. */
+static void held_out(Renderer *r, int width, sb *out) {
+    if (!r->held.len) return;
+    const char *word = r->held.s + strspn(r->held.s, " ");
+    int cols = (int)utf8_len(r->held.s);
+    if (width > 0 && *word && r->col && r->col + cols > width) {
+        sb_addc(out, '\n');
+        sb_adds(out, word);
+        r->col = (int)utf8_len(word);
+    } else {
+        sb_adds(out, r->held.s);
+        r->col += cols;
+    }
+    sb_free(&r->held);                  /* allocated only while a word waits: not every front end calls render_stop */
+}
+
+/* Raw text is shown as it comes. Only the word still coming is held back, so that the terminal does not cut it at
+   its edge: where it goes is known when it ends. Returns what can be shown now; the caller frees it. */
+static char *wrap_feed(Renderer *r, const char *text, int width) {
+    sb out;
+    sb_init(&out);
+    for (const char *p = text; *p; p++) {
+        if (*p == '\n') {
+            held_out(r, width, &out);
+            sb_addc(&out, '\n');
+            r->col = 0;
+            continue;
+        }
+        if (*p == ' ' && r->held.len && r->held.s[r->held.len - 1] != ' ') held_out(r, width, &out);
+        sb_addc(&r->held, *p);
+    }
+    if (width <= 0) held_out(r, width, &out);
+    return sb_take(&out);
+}
+
+/* The end of a block: the last word has no space after it to send it out. */
+static void raw_flush(Renderer *r) {
+    sb out;
+    sb_init(&out);
+    held_out(r, raw_width(r, r->thinking), &out);
+    stream_raw(r, out.s, r->thinking);
+    sb_free(&out);
+}
+
 /* What is left of a raw piece without its control sequences: also when stderr is a file or a pipe, as with a command's
    output, because a log of the run is read in a terminal later. The bytes as written are in the session. */
-static void stream_clean(Renderer *r, const char *text, bool thinking) {
-    if (r->fresh) text += strspn(text, "\n");                  /* the blank line is the renderer's */
-    if (!*text) return;
+static void stream_clean(Renderer *r, const char *piece, bool thinking) {
+    if (r->fresh) piece += strspn(piece, "\n");                /* the blank line is the renderer's */
+    if (!*piece) return;
     r->fresh = false;
     if (!thinking) r->said = true;
     r->thinking = thinking;
+    char *text = wrap_feed(r, piece, raw_width(r, thinking));
+    if (!*text) {
+        free(text);
+        return;
+    }
     size_t len = strlen(text), trailing = 0;
     while (trailing < len && text[len - 1 - trailing] == '\n') trailing++;
     r->newlines = trailing == len ? r->newlines + (int)trailing : (int)trailing;
     stream_raw(r, text, thinking);
     if (r->midline) r->newlines = 0;
     fflush(r->out);
+    free(text);
 }
 
 static void stream_piece(Renderer *r, const char *delta, bool thinking) {

@@ -1,6 +1,7 @@
 /* The reply's Markdown as terminal lines: md4c (vendor/) parses, the callbacks here draw. Marks give way to what
-   they mean: bold, italic, a colored code span, bullets, a rail beside code and quotes, a table in columns. Long lines
-   are left to the terminal to wrap. Without color the structure stays and the styles go. */
+   they mean: bold, italic, a colored code span, bullets, a rail beside code and quotes, a table in columns. A line
+   too long for a terminal of known width breaks between words and keeps its indent; code and tables are left to the
+   terminal. Without color the structure stays and the styles go. */
 #include "barec.h"
 
 #include <stdlib.h>
@@ -40,6 +41,12 @@ typedef struct {
     List lists[MAX_DEPTH];
     int nlists;
     bool col0;                      /* at the start of a line */
+    int col;                        /* columns drawn on this line, after the reply's mark */
+    /* the last space on this line, where it can still break: out is not shown until the reply's block is whole */
+    bool has_brk;
+    size_t brk;                     /* its offset in out */
+    int brk_col;                    /* the columns before it */
+    char brk_sgr[64];               /* the style there */
     bool any;                       /* something has been drawn */
     bool fresh;                     /* in a container that has drawn nothing yet: no blank line before its block */
     bool code_block;
@@ -82,17 +89,23 @@ static void style_now(Md *m, bool force) {
     sgr_set(m, want);
 }
 
+static void wrap_if_over(Md *m);
+
 static void colored(Md *m, const char *color, const char *text) {
     if (m->look->color) sb_addf(&m->out, "\033[0;%sm%s\033[0m", color, text);
     else sb_adds(&m->out, text);
     sgr_set(m, "0");
+    m->col += (int)utf8_len(text);
+    wrap_if_over(m);
 }
 
 /* ---- lines ----------------------------------------------------------------------------------------------------- */
 /* What starts a line: the reply's mark, a rail for each quote, an item's marker on its first line and its indent
    after. */
-static void line_start(Md *m) {
+static void line_prefix(Md *m) {
+    m->has_brk = false;
     if (m->look->mark) colored(m, m->look->base ? m->look->base : "0", m->look->mark);
+    m->col = 0;                                 /* the look's width is what is left beside the mark */
     for (int i = 0; i < m->depth; i++) {
         Container *c = &m->c[i];
         if (c->kind == MD_BLOCK_QUOTE) {
@@ -103,11 +116,16 @@ static void line_start(Md *m) {
             c->marker = NULL;
         } else {
             for (size_t k = 0; k < c->width; k++) sb_addc(&m->out, ' ');
+            m->col += (int)c->width;
         }
     }
     if (m->code_block) colored(m, m->look->rail, CODE_RAIL);
-    style_now(m, true);
     m->col0 = false;
+}
+
+static void line_start(Md *m) {
+    line_prefix(m);
+    style_now(m, true);
 }
 
 static void newline(Md *m) {
@@ -115,6 +133,44 @@ static void newline(Md *m) {
     sgr_set(m, "0");
     sb_addc(&m->out, '\n');
     m->col0 = true;
+    m->col = 0;
+    m->has_brk = false;
+}
+
+/* The line is too long and has a space to break at: what follows that space moves to a line of its own, in the
+   style it had there. A word longer than the line is left to the terminal. */
+static void wrap_if_over(Md *m) {
+    if (!m->has_brk || m->look->width <= 0 || m->col <= m->look->width) return;
+    char *tail = xstrdup(m->out.s + m->brk + 1);
+    char now[sizeof m->sgr], then[sizeof m->brk_sgr];
+    snprintf(now, sizeof now, "%s", m->sgr);
+    snprintf(then, sizeof then, "%s", m->brk_sgr);
+    int moved = m->col - m->brk_col - 1;
+    m->out.len = m->brk;
+    m->out.s[m->brk] = 0;
+    sgr_set(m, then);
+    newline(m);
+    line_prefix(m);
+    if (m->look->color && strcmp(then, "0")) sb_addf(&m->out, "\033[%sm", then);
+    sb_adds(&m->out, tail);
+    sgr_set(m, now);
+    m->col += moved;
+    free(tail);
+}
+
+/* Text of one line. Code keeps its lines as written: a break would change what is copied from it. */
+static void put_run(Md *m, const char *text, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (text[i] == ' ' && !m->code_block) {
+            m->has_brk = true;
+            m->brk = m->out.len;
+            m->brk_col = m->col;
+            snprintf(m->brk_sgr, sizeof m->brk_sgr, "%s", m->sgr);
+        }
+        sb_addc(&m->out, text[i]);
+        if (((unsigned char)text[i] & 0xC0) != 0x80) m->col++;
+        if (text[i] != ' ') wrap_if_over(m);
+    }
 }
 
 /* A blank line carries only the quotes' rails, so a quote reads as one piece. */
@@ -135,7 +191,7 @@ static void put(Md *m, const char *text, size_t n) {
         size_t len = nl ? (size_t)(nl - text) : n;
         if (len) {
             if (m->col0) line_start(m);
-            sb_add(&m->out, text, len);
+            put_run(m, text, len);
             m->any = true;
             m->fresh = false;
         }

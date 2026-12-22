@@ -468,6 +468,8 @@ typedef struct {
     int newlines;                   /* at the end of what was shown; 2 or more: a blank line is already there */
     bool markdown;                  /* the reply is drawn from its Markdown, a block at a time */
     sb md;                          /* reply text not drawn yet: the block still coming */
+    sb held;                        /* raw text not shown yet: spaces and the word still coming after them */
+    int col;                        /* columns of raw text shown on this line */
     size_t md_scan;                 /* in md: the start of the first line not looked at */
     char md_fence;                  /* in a fenced code block: its character, ` or ~ */
     size_t md_fence_len;

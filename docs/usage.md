@@ -83,8 +83,9 @@ On a terminal with color (not `NO_COLOR`, not `TERM=dumb`), the interactive disp
 margin: your prompt is `> `, reasoning is dim and italic, replies keep their own color, commands are labeled
 `[bash] command`, and command output is indented two spaces. Blank lines alone separate roles; there are no decorative
 role rails or separator rules to end up in copied text. Markdown's own markers, such as bullets and quote rails, remain.
-Long reply lines wrap naturally at the terminal's edge. Plain output, `NO_COLOR` and headless runs keep their original
-layout. A command's output is cut to the terminal's width.
+A line of a reply or of reasoning longer than the terminal is wide breaks between words and keeps its indent; code
+blocks, tables and a word longer than a line are left to the terminal, and output that is not a terminal gets no
+breaks. Plain output, `NO_COLOR` and headless runs keep their original layout. A command's output is cut to the terminal's width.
 Output that is a unified diff (it has a `@@ -a,b +c,d @@` hunk or a
 `diff --git` line, as `git diff` prints) shows added lines green and removed ones red. While the model works, a dim
 spinner with `working…`, `thinking…` (when reasoning is hidden) or `running…` (while a command runs) holds the last
