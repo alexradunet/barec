@@ -75,6 +75,8 @@ Use a context window of at least 128k tokens. For a local server, for example:
 llama-server -m Qwen3-32B-Q4_K_M.gguf --jinja -c 131072 --port 8080
 ```
 
+A model of this size runs, but expect less from it than from a larger one: see [Models](#models).
+
 Ollama does not report its window, so start it with `OLLAMA_CONTEXT_LENGTH=131072` and set `context_window` in
 `config.json`.
 
@@ -116,6 +118,11 @@ The Freehand paper measured the loop with hosted frontier models. With them it b
 weaker models, the first-party harnesses did better. barec leaves every decision to the model, so it pays off only when
 the model decides well. Use a model with a long context and reliable tool calling. barec itself has not been
 benchmarked.
+
+Small local models are the weak case. In [another study](https://arxiv.org/abs/2609.20804), of another harness, a 30B
+model solved 15 points fewer SWE-Bench Verified tasks with bash alone than with a full set of tools, while a 550B model
+solved 3.6 points more. A small model may also never shorten its transcript, and barec stops when the context is full
+(exit status 2) instead of summarizing.
 
 ## Security
 

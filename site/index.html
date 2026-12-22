@@ -498,7 +498,7 @@ barec -c                             <span class="c"># continue the last session
 
     <h3>Dependencies</h3>
     <p>libc, libcurl and readline, plus two vendored files: cJSON and md4c. It builds with
-      <code>-std=c11 -Wall -Wextra -Werror</code> on Linux, macOS and the BSDs. The tests are C too. They drive the real
+      <code>-std=c11 -Wall -Wextra -Werror</code> on Linux and macOS. The tests are C too. They drive the real
       binary against a fake model server and never call a real API.</p>
   </div>
 </section>
@@ -586,7 +586,7 @@ description: Cut a release: bump the version, tag, build, publish.
 <section id="install">
   <div class="col">
     <h2><span class="no">5 · Install and run</span>Build it, point it at a model, go.</h2>
-    <p>You need a C compiler, GNU make and the libcurl and readline headers. It runs on Linux, macOS and the BSDs.</p>
+    <p>You need a C compiler, GNU make and the libcurl and readline headers. It is tested on Linux and macOS, and written to build on the BSDs, which nothing tests yet.</p>
 <pre class="code"><span class="c"># Debian, Ubuntu</span>
 sudo apt-get install build-essential libcurl4-openssl-dev libreadline-dev
 <span class="c"># Fedora</span>
@@ -611,7 +611,9 @@ cd your/project &amp;&amp; barec</pre>
     <h3>A word on models</h3>
     <p>barec leaves every decision to the model, so it does well only when the model decides well. The Freehand paper
       found this loop beat first-party harnesses with frontier models. With weaker models, the harnesses that decide
-      more did better. Use a model with a long context and reliable tool calling.</p>
+      more did better. In <a href="https://arxiv.org/abs/2609.20804">another study</a> a 30B model did 15 points
+      worse on SWE-Bench Verified with bash alone than with a full set of tools, so expect less from a small local
+      model. Use a model with a long context and reliable tool calling.</p>
 
     <h3>Read on</h3>
     <div class="table-wrap">
