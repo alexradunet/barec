@@ -1,5 +1,4 @@
 /build/
-/result
 .DS_Store
 
 # secrets and local tool state
