@@ -765,6 +765,7 @@ static int run_interactive_inner(const char *cwd, const char *first, cJSON *over
         free(r.cwd);
         return rc;
     }
+    if (resumed) follow_workdir(&r);
     banner(&r, resumed);
     if (first && *first) {
         char *mark = render_user_mark(&r.r, false);

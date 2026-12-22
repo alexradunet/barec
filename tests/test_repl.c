@@ -629,6 +629,35 @@ TEST(resuming_a_session_of_another_folder_moves_there) {
     fake_stop(srv);
 }
 
+TEST(starting_with_a_session_of_another_folder_moves_there) {
+    fake_chat *srv = FAKE("{'content': 'one'}");
+    char *a = t_path("a"), *b = t_path("b"), *file = path_join(a, "only-in-a.txt");
+    mkdir_p(b, 0755);
+    t_write(file, "");
+    char *both = fmt("{'api_base': '%s', 'projects': {'%s': 'trusted', '%s': 'trusted'}}", fake_base(srv), a, b);
+    t_settings(both);
+    t_opts in_a = {.cwd = a}, in_b = {.cwd = b};
+    t_term *t = TERM_START(&in_a, "hello");
+    t_expect(t, "> hello", 0);
+    t_expect_before(t, END, 0);
+    leave(t);
+    char *d = t_last_session();
+    t = TERM_START(&in_b, "--resume", path_base(d));
+    char *shown = t_expect(t, "resumed ", 0), *folder = fmt("folder   %s\n", a);
+    char *moved = fmt("This session works in %s: commands and @ files are from there now.", a);
+    EXPECT_CONTAINS(shown, moved);
+    t_expect(t, "> ", 0);
+    t_line(t, "/status");
+    t_expect(t, folder, 0);
+    t_expect(t, "> ", 0);
+    t_send(t, "@only\t");
+    t_expect(t, "@only-in-a.txt", 0);
+    t_send(t, "\x15");                                  /* Ctrl-U: an empty line again, for Ctrl-D */
+    t_send(t, "\x04");
+    EXPECT_INT_EQ(t_term_wait(t, 0), 0);
+    fake_stop(srv);
+}
+
 TEST(ctrl_c_at_the_trust_question_leaves) {
     t_term *t = in(NULL, NULL);
     t_expect(t, "[y/n] ", 0);
