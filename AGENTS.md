@@ -48,10 +48,10 @@ the rest is checked in review.
 - Strings grow through `sb_*` and arrays through `xreallocarray`; never compute `n * size` or `len + extra` for an
   allocation without checking it for overflow first. Copy into a fixed buffer only with `snprintf`, and check its
   return for truncation.
-- Banned in `src/` (`BANNED` in the Makefile): `strcpy strcat strncpy strncat sprintf vsprintf gets strtok sscanf`,
-  `atoi atol atoll atof` (use `strtol`/`strtod` and check `end` and `errno`), and `localtime gmtime ctime asctime`
-  (the render thread: use the `_r` forms). A new function that overruns, truncates silently, or keeps static state is
-  added to the list.
+- Banned in `src/` and `fuzz/` (`BANNED` in the Makefile): `strcpy strcat strncpy strncat sprintf vsprintf gets strtok
+  sscanf`, `atoi atol atoll atof` (use `strtol`/`strtod` and check `end` and `errno`), `localtime gmtime ctime asctime`
+  (the render thread: use the `_r` forms), and `tmpnam mktemp` (another program can take the name first: use `mkstemp`
+  or `mkdtemp`). A new function that overruns, truncates silently, or keeps static state is added to the list.
 - Check every return that can fail: allocation is `xmalloc`/`xrealloc`, which abort; for files, descriptors, `fork`
   and `exec`, handle the error and close what was opened on every path.
 - Fix a warning by fixing the code; never silence it with a cast, a pragma or a removed flag.
