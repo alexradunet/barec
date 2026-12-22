@@ -47,6 +47,7 @@ TEST(install_replaces_a_running_binary) {
     EXPECT_INT_EQ(RUN(NULL, bin, "--version").status, 0);
 }
 
+/* env's PATH is the tests' own behind the stubs: cc and uname are not in /usr/bin everywhere (NixOS). */
 static t_result install_sh(const char *script, size_t len, const char *cwd, const char *const *env) {
     t_opts opts = {.cwd = cwd, .input = script, .input_len = len, .env = env, .clean_env = true};
     return RUN(&opts, "/bin/sh");
@@ -59,7 +60,7 @@ TEST(install_sh_piped_downloads_whatever_folder_it_runs_in) {
     t_write(h, "");
     char *stubs = t_path("stubs"), *body = fmt("echo \"$@\" > %s/git-args; exit 1", t_tmp());
     t_stub(stubs, "git", body);
-    char *path = fmt("PATH=%s:/usr/bin:/bin", stubs), *home = fmt("HOME=%s", t_tmp()), *args = t_path("git-args");
+    char *path = fmt("PATH=%s:%s", stubs, getenv("PATH")), *home = fmt("HOME=%s", t_tmp()), *args = t_path("git-args");
     char *script = t_read(t_root_path("install.sh"));
     REQUIRE(script);
     t_result r = install_sh(script, 0, decoy, (const char *const[]){path, home, "BAREC_REF=v9.9.9", NULL});
@@ -75,7 +76,7 @@ TEST(install_sh_cut_short_runs_nothing) {
     char *body = fmt("touch %s; exit 1", ran);
     t_stub(stubs, "git", body);
     t_stub(stubs, "curl", body);
-    char *path = fmt("PATH=%s:/usr/bin:/bin", stubs), *home = fmt("HOME=%s", t_tmp());
+    char *path = fmt("PATH=%s:%s", stubs, getenv("PATH")), *home = fmt("HOME=%s", t_tmp());
     size_t len = strlen(script), cuts[] = {len / 3, len / 2, len - 20};
     for (size_t i = 0; i < 3; i++) {
         t_result r = install_sh(script, cuts[i], t_tmp(), (const char *const[]){path, home, NULL});
