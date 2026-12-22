@@ -806,8 +806,16 @@ pid_t spawn_child(const char *file, char *const argv[], const spawn_opts *opts, 
     }
     char *const *envp = opts->envp ? opts->envp : environ;
     int ep[2];
-    if (pipe(ep) != 0 || fcntl(ep[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(ep[1], F_SETFD, FD_CLOEXEC) != 0) {
+    if (pipe(ep) != 0) {
         free(path);
+        return -1;
+    }
+    if (fcntl(ep[0], F_SETFD, FD_CLOEXEC) != 0 || fcntl(ep[1], F_SETFD, FD_CLOEXEC) != 0) {
+        int saved = errno;
+        close(ep[0]);
+        close(ep[1]);
+        free(path);
+        errno = saved;
         return -1;
     }
     fflush(NULL);                                   /* buffered output must not be written twice */
