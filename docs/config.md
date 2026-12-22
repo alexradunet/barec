@@ -115,7 +115,8 @@ the file, the key and the type it wants; `null` leaves a setting at its default.
   `Authorization: Bearer`; `null` sends no key. Whitespace around the key is left out, and a key with a line break in it
   is refused.
 - `context_window` (default: what llama.cpp's `/props` reports, else `null`): the model's window in tokens. It is
-  shown in the status lines and in the message of a turn that no longer fits; apart from the default of
+  shown in the status lines and in the message of a turn that no longer fits, and at 60% of it the model is
+  [reminded once](usage.md) that it can fold finished turns; apart from that and the default of
   `tool_output_max_chars` (below), nothing else depends on it. barec is meant for a window of at least 128k
   (131,072) tokens: start the server with one (llama.cpp `-c 131072`; Ollama `OLLAMA_CONTEXT_LENGTH=131072` or `num_ctx`, as its
   default is small); a new interactive session says so when the known window is smaller.
@@ -189,7 +190,7 @@ keys above it takes the following; they are not read from your config.json, so c
 |---|---|---|
 | `workdir` | the folder the session started in | where commands run |
 | `max_turns` | `1000` headless, else `null` | model calls per run or per message, not per session; `null`: no cap |
-| `status_line` | `true` | append the status line (turn, context, tokens, time) to the transcript each step |
+| `status_line` | `true` | append the status line (turn, context, tokens, time) to the transcript each step, and the suggestion to fold at 60% of the window |
 | `stream` | `true` | `false` asks for one JSON response per request instead of a stream |
 | `project_instructions` | the folder's trust at the start | whether the project's `AGENTS.md` and skills count |
 
