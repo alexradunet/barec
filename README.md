@@ -49,6 +49,15 @@ wget -qO- https://github.com/alexradunet/barec/releases/latest/download/barec-li
 install -Dm755 barec-linux-$(uname -m)/barec ~/.local/bin/barec
 ```
 
+If the shell then says `barec: not found`, `~/.local/bin` is not on your `PATH` (on Alpine it is not). Add it, and log in
+again:
+
+```sh
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile
+```
+
+Alpine also needs `bash` for the model's commands: `apk add bash`, as root.
+
 GNU readline is linked into that binary, so it is distributed under the GPL, version 3; barec's own code stays MIT.
 
 ### From source
