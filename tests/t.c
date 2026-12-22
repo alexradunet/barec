@@ -374,6 +374,9 @@ t_term *t_term_start(const t_opts *opts, const char *const *args) {
     int master = posix_openpt(O_RDWR | O_NOCTTY);
     REQUIRE(master >= 0 && grantpt(master) == 0 && unlockpt(master) == 0);
     char *slave_name = xstrdup(ptsname(master));
+    /* open from here on: macOS refuses to size a terminal that nothing has opened yet */
+    int held = open(slave_name, O_RDWR | O_NOCTTY);
+    REQUIRE(held >= 0);
     strlist argv = barec_argv(args);
     const char *const term_env[] = {"TERM=dumb", "COLUMNS=200", "LINES=50", NULL};
     strlist base = env_with(term_env, opts->clean_env);
@@ -409,6 +412,7 @@ t_term *t_term_start(const t_opts *opts, const char *const *args) {
     sl_free(&argv);
     sl_free(&base);
     sl_free(&env);
+    close(held);                                        /* the program has its own copy until it opens the terminal */
     free(slave_name);
     REQUIRE(pid > 0);
     t_term *t = calloc(1, sizeof *t);
@@ -601,13 +605,18 @@ const char *t_release(void) {
 }
 
 int t_closed_port(void) {
+    /* An established connection keeps its port taken while nothing listens there, so a connection is refused on every
+       system. A socket that is only bound also keeps the port, but macOS drops what is sent to it without a word. */
     static int port;
     if (port) return port;
     struct sockaddr_in at = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     socklen_t n = sizeof at;
-    int fd = socket(AF_INET, SOCK_STREAM, 0);       /* kept open: while it is bound no other program gets the port */
-    REQUIRE(fd >= 0 && bind(fd, (struct sockaddr *)&at, sizeof at) == 0);
-    REQUIRE(getsockname(fd, (struct sockaddr *)&at, &n) == 0);
+    int listener = socket(AF_INET, SOCK_STREAM, 0), client = socket(AF_INET, SOCK_STREAM, 0);
+    REQUIRE(listener >= 0 && client >= 0 && bind(listener, (struct sockaddr *)&at, sizeof at) == 0);
+    REQUIRE(getsockname(listener, (struct sockaddr *)&at, &n) == 0 && listen(listener, 1) == 0);
+    REQUIRE(connect(client, (struct sockaddr *)&at, sizeof at) == 0);
+    REQUIRE(accept(listener, NULL, NULL) >= 0);     /* it and client stay open until the test ends */
+    close(listener);
     return port = ntohs(at.sin_port);
 }
 
