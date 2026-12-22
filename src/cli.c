@@ -117,7 +117,13 @@ static int cli_sessions(int argc, char **argv, const cJSON *overrides) {
             printf("Delete session %s (%s)? [y/N] ", path_base(d), known && *info.title ? info.title : "untitled");
             fflush(stdout);
             char answer[16] = "";
-            if (!fgets(answer, sizeof answer, stdin) || (answer[0] != 'y' && answer[0] != 'Y')) rc = 1;
+            if (!fgets(answer, sizeof answer, stdin)) {     /* a script without -y, or Ctrl-D */
+                putchar('\n');
+                fputs("Nothing was deleted: there was no answer. -y deletes without asking.\n", stderr);
+                rc = 1;
+            } else if (answer[0] != 'y' && answer[0] != 'Y') {
+                rc = 1;
+            }
         }
         if (known) session_info_free(&info);
         if (rc == 0) {

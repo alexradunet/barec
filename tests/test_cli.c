@@ -170,6 +170,22 @@ TEST(sessions_rm_leaves_a_session_the_model_works_in) {
     fake_stop(srv);
 }
 
+TEST(sessions_rm_without_an_answer_says_nothing_was_deleted) {
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    EXPECT_EXIT(BAREC("-p", "x", "--api-base", fake_base(srv)), 0);
+    char *d = t_last_session();
+    REQUIRE(d);
+    t_result r = BAREC("sessions", "rm", path_base(d));
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "Nothing was deleted");
+    EXPECT_CONTAINS(r.err, "-y");
+    EXPECT(is_dir(d));
+    t_opts yes = {.input = "y\n"};
+    EXPECT_EXIT(BAREC_IN(&yes, "sessions", "rm", path_base(d)), 0);
+    EXPECT(!path_exists(d));
+    fake_stop(srv);
+}
+
 TEST(a_count_that_is_not_a_number_is_a_usage_error) {
     t_result r = BAREC("sessions", "--limit", "ten");
     EXPECT_INT_EQ(r.status, 64);
