@@ -2,6 +2,7 @@
 #include "barec.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -316,7 +317,7 @@ int main(int argc, char **argv) {
         rc = run_command(argc - i, argv + i, overrides);
     } else {
         if (i < argc) first = argv[i++];
-        char here[4096];
+        char here[PATH_MAX];
         const char *cwd = getcwd(here, sizeof here) ? here : ".";
         install_sigint();
         if (i < argc) rc = usage_error("unrecognized arguments:", argv[i]);

@@ -2,6 +2,7 @@
 #include "barec.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -79,7 +80,7 @@ static int cli_sessions(int argc, char **argv, const cJSON *overrides) {
         }
     }
     if (!strcmp(action, "list")) {
-        char buf[4096];
+        char buf[PATH_MAX];
         size_t n = 0;
         SessionInfo *rows = session_list(all ? NULL : here(buf, sizeof buf), false, &n);
         for (size_t i = 0; i < n && (int)i < limit; i++) {
@@ -148,7 +149,7 @@ static int cli_skills(int argc, char **argv, const cJSON *overrides) {
     (void)argv;
     (void)overrides;
     if (argc > 1) return usage("skills");
-    char buf[4096];
+    char buf[PATH_MAX];
     const char *cwd = here(buf, sizeof buf);
     bool trusted = trust_level(cwd) == 1;
     size_t n = 0;
