@@ -105,7 +105,8 @@ all inherited color overrides). Other user settings, instructions, skills and me
 
 These keys are copied into a new session's own `config.json` when it is created (see below), with their defaults for
 the ones you leave out; changing them later does not change sessions that exist. `--model`, `--api-base` and `--api-key-env` override the first three for one
-session.
+session. A value of the wrong type for one of them (a string where a number is expected, say) stops barec at startup with
+the file, the key and the type it wants; `null` leaves a setting at its default.
 
 - `model` (default: the first model the server lists, else `local`): the `model` field of every request.
 - `api_base` (default `http://localhost:8080/v1`): the OpenAI-compatible server, with `/v1`; requests go to
