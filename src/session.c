@@ -156,7 +156,7 @@ cJSON *transcript_parse(const char *raw, size_t len, char **why) {
     }
     if (cJSON_IsObject(data) && !jobj(data, "items")) {
         cJSON_Delete(data);
-        *why = xstrdup("'items'");
+        *why = xstrdup("it has no \"items\" list");
         return NULL;
     }
     cJSON *items = transcript_items(data);

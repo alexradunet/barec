@@ -136,7 +136,7 @@ char *tool_bash(Agent *a, const cJSON *args, long timeout, int k, bool *cancelle
     if (!shell) shell = xstrdup("bash");
     int fd = open(outfile, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0) {
-        char *msg = fmt("bash: the tool call failed (OSError: %s: %s)", strerror(errno), outfile);
+        char *msg = fmt("bash: the tool call failed (%s: %s)", strerror(errno), outfile);
         free(outfile);
         free(shell);
         sl_free(&env);
@@ -166,7 +166,7 @@ char *tool_bash(Agent *a, const cJSON *args, long timeout, int k, bool *cancelle
     close(fd);
     free(shell);
     if (pid < 0 && !stage) {
-        char *msg = fmt("bash: the tool call failed (OSError: %s)", strerror(spawn_errno));
+        char *msg = fmt("bash: the tool call failed (%s)", strerror(spawn_errno));
         free(outfile);
         return msg;
     }

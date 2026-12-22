@@ -463,6 +463,22 @@ TEST(edit_that_is_not_json_is_not_loaded) {
     fake_stop(srv);
 }
 
+static cJSON *empty_it(int k, const cJSON *body, void *ctx) {
+    (void)k, (void)body, (void)ctx;
+    char *d = t_last_session(), *command = fmt("echo '{}' > %s/transcript.json", d);
+    return t_bash(command);
+}
+
+TEST(edit_without_an_items_list_says_so) {
+    fake_chat *srv = FAKE("{}", "{'content': 'ok'}");
+    fake_on(srv, 0, empty_it, NULL);
+    EXPECT_EXIT(ONE(srv, "do it"), 0);
+    EXPECT_STR_EQ(t_content(fake_request(srv, 1), -2),
+                  "[harness] transcript.json was edited but could not be loaded (it has no \"items\" list); the "
+                  "previous transcript is used.");
+    fake_stop(srv);
+}
+
 TEST(edit_the_api_rejects_is_taken_back) {
     fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'echo one'}]]}", "{}",
                           "{'error': 400, 'payload': {'error': {'message': 'messages[2]: tool message without a call', "
