@@ -946,6 +946,30 @@ static void isolate(const char *folder) {
     }
 }
 
+/* barec runs commands with `bash -lc`, and what the machine's login files print (NixOS's /etc/bash_logout clears the
+   terminal's title) would end up in the tool results. So the first bash on PATH is one that drops the -l: --noprofile
+   would still read the logout files. BASH_ENV is the one file a bash that is not a login shell reads. */
+static void plain_bash(const char *base) {
+    char *bash = which("bash"), *real = bash ? real_path(bash) : NULL;
+    if (!real) {
+        fprintf(stderr, "the tests need bash on PATH\n");
+        exit(2);
+    }
+    char *dir = path_join(base, "bin"), *path = path_join(dir, "bash"), *old = getenv("PATH");
+    char *text = fmt("#!%s\n[ \"$1\" = -lc ] && { shift; set -- -c \"$@\"; }\nexec -a bash '%s' \"$@\"\n", real, real);
+    char *with = old ? fmt("%s:%s", dir, old) : fmt("%s:/usr/local/bin:/usr/bin:/bin", dir);
+    t_write(path, text);
+    chmod(path, 0755);
+    setenv("PATH", with, 1);
+    unsetenv("BASH_ENV");
+    free(bash);
+    free(real);
+    free(dir);
+    free(path);
+    free(text);
+    free(with);
+}
+
 typedef struct {
     pid_t pid;
     size_t index;
@@ -1016,6 +1040,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     char *base = real_path(pattern);
+    plain_bash(base);
     running *slots = calloc((size_t)jobs, sizeof *slots);
     size_t next = 0, passed = 0, failed = 0, active = 0;
     strlist failures = {0};
