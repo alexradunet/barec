@@ -1,0 +1,8 @@
+@data: {"model":"m","choices":[{"delta":{"reasoning_content":"hm"}}]}
+
+data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1e300}}
+
+data: [DONE]
+

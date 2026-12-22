@@ -34,6 +34,23 @@ int fuzz_sse(const uint8_t *data, size_t n) {
     return 0;
 }
 
+/* The same split, through the chat chunks inside the events to the message they add up to. */
+int fuzz_chat_stream(const uint8_t *data, size_t n) {
+    if (!n) return 0;
+    size_t rest = n - 1, cut = rest ? data[0] % (rest + 1) : 0;
+    Agent a = {0};                                  /* no observer: nothing is shown */
+    Reply reply = {0};
+    chat_stream *st = chat_stream_new(&a);
+    chat_stream_feed(st, (const char *)data + 1, cut);
+    chat_stream_feed(st, (const char *)data + 1 + cut, rest - cut);
+    chat_stream_end(st);
+    chat_stream_reply(st, &reply);
+    chat_stream_free(st);
+    cJSON_Delete(reply.message);
+    free(reply.model);
+    return 0;
+}
+
 /* The looks: with color the styles are tracked, without them the structure alone is drawn, and a reply's own color
    and mark are drawn over the plain styles. */
 int fuzz_markdown(const uint8_t *data, size_t n) {
@@ -86,6 +103,29 @@ int fuzz_display_config(const uint8_t *data, size_t n) {
         display_config_free(&config);
         cJSON_Delete(object);
     }
+    free(raw);
+    return 0;
+}
+
+/* A command's output on its way to the terminal: no control byte but the newline may be left. */
+int fuzz_strip_controls(const uint8_t *data, size_t n) {
+    char *raw = text_of(data, n), *clean = strip_controls(raw);
+    for (const char *p = clean; *p; p++)
+        if (((unsigned char)*p < 0x20 && *p != '\n') || *p == 0x7f) abort();
+    free(clean);
+    free(raw);
+    return 0;
+}
+
+/* The arguments of a bash call, which the model writes: a timeout that is let through is one that can be waited for. */
+int fuzz_bash_timeout(const uint8_t *data, size_t n) {
+    char *raw = text_of(data, n);
+    cJSON *args = cJSON_ParseWithOpts(raw, NULL, true);
+    long seconds = 0;
+    char *refused = bash_timeout(NULL, args, &seconds);
+    if (!refused && (seconds < 1 || seconds > 86400)) abort();
+    free(refused);
+    cJSON_Delete(args);
     free(raw);
     return 0;
 }

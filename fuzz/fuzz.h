@@ -12,5 +12,8 @@ int fuzz_markdown(const uint8_t *data, size_t n);
 int fuzz_json(const uint8_t *data, size_t n);
 int fuzz_osc11(const uint8_t *data, size_t n);
 int fuzz_display_config(const uint8_t *data, size_t n);
+int fuzz_chat_stream(const uint8_t *data, size_t n);
+int fuzz_strip_controls(const uint8_t *data, size_t n);
+int fuzz_bash_timeout(const uint8_t *data, size_t n);
 
 #endif

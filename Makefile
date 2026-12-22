@@ -121,7 +121,7 @@ tidy:
 # where every `make test` replays it.
 FUZZ_CC ?= clang
 FUZZ_SECONDS ?= 60
-FUZZ_TARGETS = sse markdown json osc11 display_config
+FUZZ_TARGETS = sse markdown json osc11 display_config chat_stream strip_controls bash_timeout
 FUZZ_SAN = -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 ifdef FUZZ
 CC = $(FUZZ_CC)

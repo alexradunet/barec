@@ -1,0 +1,2 @@
+data: {"choices":[{"delta":{"tool_calls":[{"index":-1},{"index":1e99},{"index":"2"},{}]}}]}
+

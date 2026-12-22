@@ -44,3 +44,15 @@ TEST(fuzz_corpus_osc11) {
 TEST(fuzz_corpus_display_config) {
     EXPECT(replay("display_config", fuzz_display_config) > 0);
 }
+
+TEST(fuzz_corpus_chat_stream) {
+    EXPECT(replay("chat_stream", fuzz_chat_stream) > 0);
+}
+
+TEST(fuzz_corpus_strip_controls) {
+    EXPECT(replay("strip_controls", fuzz_strip_controls) > 0);
+}
+
+TEST(fuzz_corpus_bash_timeout) {
+    EXPECT(replay("bash_timeout", fuzz_bash_timeout) > 0);
+}

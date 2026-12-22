@@ -1,0 +1,2 @@
+data: {"choices":[{"delta":{"tool_calls":[["bash"],7,null]}}]}
+
