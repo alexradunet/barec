@@ -1170,13 +1170,13 @@ static int hints(const cJSON *body) {
     return n;
 }
 
-TEST(a_model_past_60_percent_is_told_once_that_it_can_fold) {
-    static const int tokens[] = {5000, 5999, 6250, 7000, 3000, 6000, 6100};
+TEST(a_model_past_half_its_window_is_told_once_that_it_can_fold) {
+    static const int tokens[] = {4000, 4999, 5250, 6000, 3000, 5000, 5100};
     enum { N = sizeof tokens / sizeof *tokens };
     static const int want[N] = {0, 0, 0, 1, 1, 1, 2};       /* in request k: said after an earlier answer */
     fake_chat *srv = FAKE("{}", "{}", "{}", "{}", "{}", "{}", "{'content': 'ok'}");
     growth g = {srv, tokens};
-    fake_usage(srv, "{'prompt_tokens': 5000, 'completion_tokens': 1}");
+    fake_usage(srv, "{'prompt_tokens': 4000, 'completion_tokens': 1}");
     for (int k = 0; k < N - 1; k++) fake_on(srv, k, grow, &g);
     settings_with(srv, "{'model': 'm', 'context_window': 10000}");
     EXPECT_EXIT(BAREC("-p", "do it"), 0);
@@ -1186,9 +1186,9 @@ TEST(a_model_past_60_percent_is_told_once_that_it_can_fold) {
     int n = cJSON_GetArraySize(messages);
     /* before the status line, so that folding the turn takes the hint with it */
     EXPECT_STR_EQ(jstr(cJSON_GetArrayItem(messages, n - 2), "content"),
-                  "[harness] the context is 62% full, and the run stops when it no longer fits. If finished turns are "
-                  "no longer needed in full, consider folding them into a summary (the context skill says how).");
-    EXPECT(starts_with(jstr(cJSON_GetArrayItem(messages, n - 1), "content"), "[harness] turn 3 | context 6,250 / "));
+                  "[harness] the context is 52% full; there is still room. If finished turns are no longer needed in "
+                  "full, you can fold them into a summary (the context skill says how).");
+    EXPECT(starts_with(jstr(cJSON_GetArrayItem(messages, n - 1), "content"), "[harness] turn 3 | context 5,250 / "));
     fake_stop(srv);
 }
 
@@ -1199,6 +1199,7 @@ TEST(a_hint_from_the_last_answer_waits_for_the_next_message) {
     EXPECT_EXIT(BAREC("-p", "a"), 0);
     EXPECT_EXIT(BAREC("-c", "-p", "b"), 0);
     EXPECT_INT_EQ(hints(fake_request(srv, 1)), 1);
+    EXPECT_CONTAINS(t_dump(fake_request(srv, 1)), "the context is 90% full. If");       /* no room is promised */
     fake_stop(srv);
 }
 

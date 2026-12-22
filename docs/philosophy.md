@@ -16,11 +16,11 @@ need. The aim is that "why doesn't barec have X?" has a written answer.
 ## The model decides
 
 Before the task the model sees about 200 words and one `bash` tool. After every turn it sees one status line: the
-turn, the context size, the tokens so far and the time. Past 60% of the window one more line says that finished turns
+turn, the context size, the tokens so far and the time. Past 50% of the window one more line says that finished turns
 can be folded. Its transcript is a JSON file it may edit; if the file changes, its version is what is sent next. The
 model sets each command's timeout and can detach long jobs.
 
-That text is fixed. It is the design the Freehand paper measured, with two changes: the line at 60% is barec's own, and
+That text is fixed. It is the design the Freehand paper measured, with two changes: the line at 50% is barec's own, and
 the prompt's first sentence says "an agent with a shell" where the paper's says "a coding agent", because barec is pointed at whole machines, not only code.
 barec does not change it as part of other work.
 
@@ -70,7 +70,7 @@ before the model has seen the task, what is worth remembering. When the context 
 (exit status 2), and the next run can start fresh or continue. A model that wants a
 running summary keeps one there itself; the built-in `context` skill shows how.
 
-One line helps a model that does not watch the meter: when the context grows past 60% of the window (`fold_hint_percent`), the harness says
+One line helps a model that does not watch the meter: when the context grows past 50% of the window (`fold_hint_percent`), the harness says
 so once and points at the skill. Nothing is summarized or removed for it; the model may ignore the line. It is there
 because some models, small ones above all, fill their window without ever touching the transcript. Like every harness
 note it is to be measured, and goes when the models no longer need it.

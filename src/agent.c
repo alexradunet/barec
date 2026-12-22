@@ -711,12 +711,13 @@ static char *failure_text(Agent *a, const ModelError *e) {
    is told once each time the context grows past fold_hint_percent of the window: again only after it was brought
    below. */
 static void hint_to_fold(Agent *a, double before, double now) {
-    double window = jnum(a->cfg, "context_window", 0), mark = window * jnum(a->cfg, "fold_hint_percent", 60) / 100;
+    double window = jnum(a->cfg, "context_window", 0), mark = window * jnum(a->cfg, "fold_hint_percent", 50) / 100;
     const cJSON *wanted = cfg(a, "status_line");    /* folding cuts at status lines */
     if (mark <= 0 || before >= mark || now < mark || (wanted && !jtruthy(wanted))) return;
-    sl_take(&a->notes, fmt("[harness] the context is %.0f%% full, and the run stops when it no longer fits. If "
-                           "finished turns are no longer needed in full, consider folding them into a summary (the "
-                           "context skill says how).", floor(now / window * 100)));
+    /* said calmly: told only that the run stops when it is full, a model took 22% for nearly full */
+    sl_take(&a->notes, fmt("[harness] the context is %.0f%% full%s. If finished turns are no longer needed in full, "
+                           "you can fold them into a summary (the context skill says how).", floor(now / window * 100),
+                           now < window * 0.75 ? "; there is still room" : ""));
 }
 
 static void account(Agent *a, const Reply *reply) {

@@ -147,7 +147,7 @@ the file, the key and the type it wants; `null` leaves a setting at its default.
   size in characters instead (about a quarter of the window), so that one command cannot fill a small window; the
   value is stored in the session's `config.json` and stays when it is resumed. With a window of 40,000 tokens or more,
   including the recommended 128k, nothing changes. A value you set always wins.
-- `fold_hint_percent` (default `60`): when the context grows past this share of `context_window`, the model is told
+- `fold_hint_percent` (default `50`): when the context grows past this share of `context_window`, the model is told
   once that it can fold finished turns into a summary, and again only if the context was brought below it in between.
   `0` turns it off. Without a known window nothing is said.
 - `max_retries` (0–100, default `5`): how many times a failed request is tried again (below).
