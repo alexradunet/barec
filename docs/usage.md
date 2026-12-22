@@ -146,9 +146,9 @@ The first message of a session carries the environment (cwd, OS, shell, date, gi
 at 40,000 characters.
 After each step the harness appends one status line to the transcript: turn,
 context size, tokens and elapsed time (`status_line` in a session's config.json turns it off).
-When the context grows past 60% of a known window, one more line suggests that the model fold finished turns into a
+When the context grows past 60% of a known window (`fold_hint_percent` in config.json; `0` turns it off), one more line suggests that the model fold finished turns into a
 summary. It comes once, and again only if the context was brought below 60% in between; whether to fold is the model's
-decision. It is off when `status_line` is.
+decision. It is also off when `status_line` is.
 
 The model has one tool, `bash`. A command runs as `bash -lc` in the session's working directory, in its own process
 group, with standard input from `/dev/null`. It is killed after `timeout_s` seconds if the model gives one (1 to

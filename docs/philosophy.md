@@ -70,7 +70,7 @@ before the model has seen the task, what is worth remembering. When the context 
 (exit status 2), and the next run can start fresh or continue. A model that wants a
 running summary keeps one there itself; the built-in `context` skill shows how.
 
-One line helps a model that does not watch the meter: when the context grows past 60% of the window, the harness says
+One line helps a model that does not watch the meter: when the context grows past 60% of the window (`fold_hint_percent`), the harness says
 so once and points at the skill. Nothing is summarized or removed for it; the model may ignore the line. It is there
 because some models, small ones above all, fill their window without ever touching the transcript. Like every harness
 note it is to be measured, and goes when the models no longer need it.

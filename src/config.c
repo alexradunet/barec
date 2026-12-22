@@ -359,6 +359,7 @@ const Setting SETTINGS[] = {
     {"status_line",                 ST_BOOL, "true",                     false, NULL,            false},
     {"max_turns",                   ST_NUM,  "1000",                     false, NULL,            false},
     {"context_window",              ST_NUM,  NULL,                       true,  NULL,            false},
+    {"fold_hint_percent",           ST_NUM,  "60",                       true,  NULL,            false},
     {"reasoning_effort",            ST_STR,  NULL,                       true,  "--effort",      false},
     {"send_reasoning",              ST_ANY,  "auto",                     true,  NULL,            false},
     {"show_thinking",               ST_BOOL, "true",                     true,  NULL,            false},

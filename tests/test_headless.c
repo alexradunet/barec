@@ -1211,3 +1211,20 @@ TEST(without_a_known_window_nothing_is_suggested) {
     EXPECT_INT_EQ(hints(fake_request(srv, 1)), 0);
     fake_stop(srv);
 }
+
+TEST(fold_hint_percent_moves_the_suggestion_or_turns_it_off) {
+    static const struct {
+        const char *percent;
+        int want;
+    } cases[] = {{"80", 0}, {"70", 1}, {"0", 0}, {"null", 1}};      /* at 75%; null is the default */
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'true'}]]}", "{'content': 'ok'}");
+        fake_usage(srv, "{'prompt_tokens': 7500, 'completion_tokens': 1}");
+        char *more = fmt("{'model': 'm', 'context_window': 10000, 'fold_hint_percent': %s}", cases[i].percent);
+        settings_with(srv, more);
+        EXPECT_EXIT(BAREC("-p", "a"), 0);
+        EXPECT_INT_EQ(hints(fake_request(srv, 1)), cases[i].want);
+        free(more);
+        fake_stop(srv);
+    }
+}

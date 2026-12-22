@@ -115,8 +115,8 @@ the file, the key and the type it wants; `null` leaves a setting at its default.
   `Authorization: Bearer`; `null` sends no key. Whitespace around the key is left out, and a key with a line break in it
   is refused.
 - `context_window` (default: what llama.cpp's `/props` reports, else `null`): the model's window in tokens. It is
-  shown in the status lines and in the message of a turn that no longer fits, and at 60% of it the model is
-  [reminded once](usage.md) that it can fold finished turns; apart from that and the default of
+  shown in the status lines and in the message of a turn that no longer fits, and `fold_hint_percent` is a
+  share of it; apart from that and the default of
   `tool_output_max_chars` (below), nothing else depends on it. barec is meant for a window of at least 128k
   (131,072) tokens: start the server with one (llama.cpp `-c 131072`; Ollama `OLLAMA_CONTEXT_LENGTH=131072` or `num_ctx`, as its
   default is small); a new interactive session says so when the known window is smaller.
@@ -147,6 +147,9 @@ the file, the key and the type it wants; `null` leaves a setting at its default.
   size in characters instead (about a quarter of the window), so that one command cannot fill a small window; the
   value is stored in the session's `config.json` and stays when it is resumed. With a window of 40,000 tokens or more,
   including the recommended 128k, nothing changes. A value you set always wins.
+- `fold_hint_percent` (default `60`): when the context grows past this share of `context_window`, the model is told
+  once that it can fold finished turns into a summary, and again only if the context was brought below it in between.
+  `0` turns it off. Without a known window nothing is said.
 - `max_retries` (0–100, default `5`): how many times a failed request is tried again (below).
 - `stream_idle_timeout_ms` (default `300000`): how long a response may send nothing before it counts as broken off.
 
@@ -190,7 +193,7 @@ keys above it takes the following; they are not read from your config.json, so c
 |---|---|---|
 | `workdir` | the folder the session started in | where commands run |
 | `max_turns` | `1000` headless, else `null` | model calls per run or per message, not per session; `null`: no cap |
-| `status_line` | `true` | append the status line (turn, context, tokens, time) to the transcript each step, and the suggestion to fold at 60% of the window |
+| `status_line` | `true` | append the status line (turn, context, tokens, time) to the transcript each step, and the suggestion to fold (`fold_hint_percent`) |
 | `stream` | `true` | `false` asks for one JSON response per request instead of a stream |
 | `project_instructions` | the folder's trust at the start | whether the project's `AGENTS.md` and skills count |
 
