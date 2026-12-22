@@ -49,29 +49,32 @@ export SRCDEST="$work/distfiles" TAR_OPTIONS=--no-same-owner
 DISTFILES_MIRROR="https://distfiles.alpinelinux.org/distfiles/v$(cut -d. -f1,2 /etc/alpine-release)"
 export DISTFILES_MIRROR
 mkdir -p "$SRCDEST"
-fetch() {
-    url="https://gitlab.alpinelinux.org/alpine/aports/-/archive/$2/aports.tar.gz?path=main/$1"
-    mkdir -p "$work/aports/$1"
-    wget -T 30 -qO- "$url" | tar -xz -C "$work/aports/$1" --strip-components 3
-    cd "$work/aports/$1" && abuild -F fetch verify unpack && touch "$work/aports/$1.done"
-}
+aports="$work/aports"
+git init -q "$aports"
+git -C "$aports" remote add origin https://github.com/alpinelinux/aports
+# shellcheck disable=SC2046  # one argument per commit
+git -C "$aports" fetch -q --depth 1 --filter=blob:none origin $(cut -d' ' -f2 "$work/origins" | sort -u)
 while read -r origin commit _; do
-    fetch "$origin" "$commit" > "$work/$origin.log" 2>&1 &
+    git -C "$aports" checkout -q "$commit" -- "main/$origin"
+done < "$work/origins"
+while read -r origin _; do
+    (cd "$aports/main/$origin" && abuild -F fetch verify unpack && touch "$work/$origin.done") \
+        > "$work/$origin.log" 2>&1 &
 done < "$work/origins"
 wait
-while read -r origin commit version license; do
-    [ -f "$work/aports/$origin.done" ] || { tail -20 "$work/$origin.log" >&2; exit 1; }
+while read -r origin _ version license; do
+    [ -f "$work/$origin.done" ] || { tail -20 "$work/$origin.log" >&2; exit 1; }
     mkdir "$out/licenses/$origin"
     echo "$origin $version, $license" > "$out/licenses/$origin/PACKAGE"
-    (cd "$work/aports/$origin/src" && find . -maxdepth 2 -type f \
+    (cd "$aports/main/$origin/src" && find . -maxdepth 2 -type f \
         \( -iname 'COPYING*' -o -iname 'LICEN[CS]E*' -o -iname 'COPYRIGHT*' -o -iname 'NOTICE*' \) ! -name '*.c') \
-        | while read -r file; do cp "$work/aports/$origin/src/$file" "$out/licenses/$origin/"; done
+        | while read -r file; do cp "$aports/main/$origin/src/$file" "$out/licenses/$origin/"; done
     [ "$(ls "$out/licenses/$origin" | wc -l)" -gt 1 ] || { echo "error: no license found for $origin" >&2; exit 1; }
     case "$license" in *GPL*)
-        rm -rf "$work/aports/$origin/src"
+        rm -rf "$aports/main/$origin/src"
         mkdir "$sources/$origin"
-        cp -L "$work/aports/$origin"/* "$sources/$origin/"
-        (set +u; cd "$work/aports/$origin" && . ./APKBUILD && for s in $source; do
+        cp -L "$aports/main/$origin"/* "$sources/$origin/"
+        (set +u; cd "$aports/main/$origin" && . ./APKBUILD && for s in $source; do
             case "$s" in *://*) s="${s%%::*}"; cp "$SRCDEST/${s##*/}" "$sources/$origin/" ;; esac
         done)
     esac
@@ -80,7 +83,8 @@ done < "$work/origins"
 strip -o "$out/barec" "$build/barec"
 cp LICENSE THIRD_PARTY_NOTICES.md "$out/"
 cat > "$out/README" <<END
-barec $("$out/barec" --version | sed 's/^barec //'), a static binary for Linux ($(uname -m)). Copy barec to a folder on your PATH; it needs bash.
+barec $("$out/barec" --version | sed 's/^barec //'), a static binary for Linux ($(uname -m)).
+Copy barec to a folder on your PATH; it needs bash.
 
 barec's own code is under the MIT license (LICENSE). This binary also contains the libraries in licenses/, among them
 GNU readline, so the binary as a whole is distributed under the GNU General Public License, version 3
