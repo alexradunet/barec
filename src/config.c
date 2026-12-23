@@ -24,38 +24,9 @@ static char *barec_dir(const char *xdg_var, const char *fallback) {
     return out;
 }
 
-/* What the person writes and keeps: config.json, AGENTS.md, skills/. Not created until something is saved. */
+/* Where config.json is, and the vault when none is set. Not created until something is saved. */
 char *config_dir(void) {
     return barec_dir("XDG_CONFIG_HOME", ".config");
-}
-
-/* The model's memory: $BAREC_MEMORY_DIR exactly, when it is set to a nonempty absolute path (a relative or empty
-   value counts as unset, and BAREC_HOME does not override an explicit memory dir), else config_dir()/memory. Not
-   created until the model writes to it. */
-char *memory_dir(void) {
-    const char *named = getenv("BAREC_MEMORY_DIR");
-    if (named && *named == '/') return xstrdup(named);
-    char *home = config_dir(), *out = path_join(home, "memory");
-    free(home);
-    return out;
-}
-
-char *agents_file(void) {
-    const char *named = getenv("BAREC_AGENTS_FILE");
-    if (named && *named == '/') return xstrdup(named);
-    char *home = config_dir(), *out = path_join(home, "AGENTS.md");
-    free(home);
-    return out;
-}
-
-/* The person's global skills: $BAREC_SKILLS_DIR exactly when set to a nonempty absolute path, else
-   config_dir()/skills. A relative or empty value counts as unset. */
-char *skills_dir(void) {
-    const char *named = getenv("BAREC_SKILLS_DIR");
-    if (named && *named == '/') return xstrdup(named);
-    char *home = config_dir(), *out = path_join(home, "skills");
-    free(home);
-    return out;
 }
 
 /* What the program writes: sessions. Sessions under it are written with the default umask: the directory keeps other
@@ -136,6 +107,41 @@ cJSON *load_settings(void) {
     cJSON *data = read_settings(&error);
     free(error);
     return data ? data : cJSON_CreateObject();
+}
+
+/* The "vault" of config.json as a path: absolute, or under the account's home when it starts with "~/". NULL when it
+   is not set, and with *error set when it cannot be used: going on without it would be a session that has silently
+   lost its memory and instructions. Read apart from SETTINGS, as it belongs to the machine, not to a session. */
+static char *vault_setting(const cJSON *settings, char **error) {
+    const cJSON *v = jobj(settings, "vault");
+    if (!v || cJSON_IsNull(v)) return NULL;
+    const char *named = cJSON_IsString(v) ? v->valuestring : "", *home = getenv("HOME");
+    char *path = NULL;
+    if (*named == '/') path = xstrdup(named);
+    else if (!strncmp(named, "~/", 2) && home && *home == '/') path = path_join(home, named + 2);
+    if (path && is_dir(path)) return path;
+    char *file = settings_path();
+    if (error)
+        *error = path ? fmt("%s: the \"vault\" folder %s does not exist. Create it, or fix the path.", file, path)
+                      : fmt("%s: \"vault\" must be a folder's absolute path, or start with \"~/\".", file);
+    free(file);
+    free(path);
+    return NULL;
+}
+
+int vault_check(const cJSON *settings, char **error) {
+    char *wrong = NULL;
+    free(vault_setting(settings, &wrong));
+    if (!wrong) return 0;
+    *error = wrong;
+    return -1;
+}
+
+char *vault_dir(void) {
+    cJSON *settings = load_settings();
+    char *path = vault_setting(settings, NULL);
+    cJSON_Delete(settings);
+    return path ? path : config_dir();
 }
 
 /* A read-modify-write of config.json under its lock, so two barec processes saving at once both keep their change. */

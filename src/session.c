@@ -664,7 +664,9 @@ static cJSON *front_matter(const char *text) {
 
 /* Where skills are looked for: the person's own, then (in a folder they trust) the repository's and cwd's. */
 void skill_dirs(const char *cwd, bool project, strlist *out) {
-    sl_take(out, skills_dir());
+    char *vault = vault_dir();
+    sl_take(out, path_join(vault, "skills"));
+    free(vault);
     if (!project) return;
     char *here, *root = project_root(cwd, &here);
     const char *bases[2] = {root, here};
@@ -803,14 +805,6 @@ static void dir_file(const char *dir, const char *rel, const char *tag, strlist 
     free(path);
 }
 
-static void home_file(const char *rel, const char *tag, strlist *files, strlist *tags) {
-    char *home = config_dir();
-    dir_file(home, rel, tag, files, tags);
-    free(home);
-}
-
-
-
 /* Environment and instructions, sent once at the start of a session as part of the first message: the person's
    persona and AGENTS.md, the project's AGENTS.md, the index of the model's memory, and where the skills are. Nothing
    is added for what is not there. */
@@ -822,18 +816,16 @@ char *context_block(const char *cwd, bool project) {
     sb_addf(&b, "<context>\n<environment>\n%s\n</environment>", env);
     free(env);
     strlist files = {0}, tags = {0};
-    home_file("SOUL.md", "persona", &files, &tags);
-    char *agents = agents_file();
-    context_file(agents, "user_instructions", &files, &tags);
-    free(agents);
+    char *vault = vault_dir();
+    dir_file(vault, "SOUL.md", "persona", &files, &tags);
+    dir_file(vault, "AGENTS.md", "user_instructions", &files, &tags);
     if (project) {
         size_t before = files.n;
         project_files(cwd, &files);
         for (size_t i = before; i < files.n; i++) sl_add(&tags, "project_instructions");
     }
-    char *memory = memory_dir();
-    dir_file(memory, "MEMORY.md", "memory", &files, &tags);
-    free(memory);
+    dir_file(vault, "memory/MEMORY.md", "memory", &files, &tags);
+    free(vault);
     for (size_t i = 0; i < files.n; i++) {
         char *text = read_text(files.v[i], 0);
         if (!text) continue;

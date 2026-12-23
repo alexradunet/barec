@@ -59,12 +59,16 @@ cJSON *tool_specs(const char *user) {
 }
 
 /* The environment commands get: barec's own, without the variable that holds the API key, so a command the model runs
-   cannot read the key and print it into the transcript. */
+   cannot read the key and print it into the transcript, and with BAREC_VAULT, by which the memory skill finds the
+   folder before it holds anything. It is only told: barec takes the vault from config.json. */
 static void command_env(const cJSON *cfg, strlist *out) {
     const char *key = jstr(cfg, "api_key_env");
     size_t n = key ? strlen(key) : 0;
     for (char **e = environ; *e; e++)
-        if (!n || strncmp(*e, key, n) || (*e)[n] != '=') sl_add(out, *e);
+        if ((!n || strncmp(*e, key, n) || (*e)[n] != '=') && strncmp(*e, "BAREC_VAULT=", 12)) sl_add(out, *e);
+    char *vault = vault_dir();
+    sl_take(out, fmt("BAREC_VAULT=%s", vault));
+    free(vault);
 }
 
 /* ---- running --------------------------------------------------------------------------------------------------- */

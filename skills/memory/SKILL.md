@@ -10,12 +10,8 @@ A session starts from nothing but its first message. Your memory is a folder of 
 sessions. Its index, `MEMORY.md`, is put in the first message of every session as `<memory path="...">`; the other
 files are read only when you open them.
 
-The folder is the one that `<memory>` path names. Without one, it is `$BAREC_MEMORY_DIR` when that is set to a
-nonempty absolute path (a relative or empty value counts as unset), else:
-
-```sh
-"${BAREC_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/barec}/memory"
-```
+The folder is the one that `<memory>` path names. Without one, it is `$BAREC_VAULT/memory`; barec sets that variable
+for your commands.
 
 ## What to keep
 

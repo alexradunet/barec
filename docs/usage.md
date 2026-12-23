@@ -163,7 +163,7 @@ description: Cut a release: bump the version, tag, build, publish.
 1. ...
 ```
 
-barec looks in `~/.config/barec/skills/` (or `BAREC_SKILLS_DIR` when set to an absolute path),
+barec looks in `~/.config/barec/skills/` (or the `skills/` of your [vault](config.md)),
 and in a folder you trust also in `.agents/skills/` and
 `.barec/skills/` of the repository root and of the current directory; a skill of the project replaces one of
 yours with the same name. The model is told each skill's name, description and path, and reads the file itself when
@@ -194,17 +194,15 @@ The model can rewrite it for you: ask it to. A mode for one session is a file yo
 (`@~/.config/barec/personas/teacher.md`), not a setting.
 
 `~/.config/barec/memory/` is the model's long-term memory: Markdown files, one fact per file, and an index,
-`MEMORY.md`, that goes into the first message of every session. `BAREC_MEMORY_DIR`, set to a nonempty absolute path,
-moves the folder alone to exactly that path (a relative or empty value counts as unset); `SOUL.md`, `AGENTS.md`,
-`skills/` and the sessions stay where they are. The model writes them with the shell when the `memory` skill says to:
+`MEMORY.md`, that goes into the first message of every session. The model writes them with the shell when the `memory`
+skill says to:
 corrections, preferences, decisions and facts a later session would otherwise have to find out again. The other files
 are read only when the model opens them. They are plain files: read, edit, delete or commit them as you like. To tidy
 them up now and then, run a session for it:
 `barec -p "merge, shorten and prune the notes in ~/.config/barec/memory"`.
 
-Both come from your config folder, never from a project, so trust does not gate them. `BAREC_AGENTS_FILE`, set to a
-nonempty absolute path, moves the global instructions to exactly that file without moving memory or changing project
-trust; a relative or empty value keeps `config_dir()/AGENTS.md`.
+Both come from your own folder, never from a project, so trust does not gate them. To keep them, `AGENTS.md` and
+`skills/` elsewhere, set `"vault": "~/Vault"` in `config.json` ([config.md](config.md)): the paths above are then in it.
 
 A request you make often is a file, not a command: `@`-mention it. [prompts/](prompts/) has two to copy, one that has
 the model write an `AGENTS.md` for a repository and one that reviews the uncommitted changes:
@@ -287,8 +285,7 @@ See the [security model](security.md).
 | `~/.local/state/barec/builtin-skills/` | the built-in skills, written from the binary for the model to read |
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move the two folders; `BAREC_HOME` puts all of it in one folder;
-`BAREC_MEMORY_DIR` (an absolute path) moves the memory folder alone; `BAREC_AGENTS_FILE` moves the global instructions
-file alone; `BAREC_SKILLS_DIR` moves the global skills folder alone. See
+`vault` in `config.json` moves `SOUL.md`, `AGENTS.md`, `memory/` and `skills/` together. See
 [config.md](config.md). `barec sessions rm` deletes a session for good.
 
 ## Left out

@@ -78,294 +78,145 @@ TEST(xdg_folders_hold_config_and_state_apart) {
     fake_stop(srv);
 }
 
-/* ---- the memory folder ----------------------------------------------------------------------------------------- */
-TEST(memory_dir_defaults_to_the_config_folder) {
-    unsetenv("BAREC_MEMORY_DIR");
-    char *want = path_join(t_home(), "memory"), *d = memory_dir();   /* isolate() sets BAREC_HOME to t_home() */
-    EXPECT_STR_EQ(d, want);
-    free(d);
-    free(want);
-    char *other = t_path("other-home");
-    setenv("BAREC_HOME", other, 1);
-    want = path_join(other, "memory");
-    d = memory_dir();
-    EXPECT_STR_EQ(d, want);                             /* the default follows config_dir() */
-    free(d);
-    free(want);
-    free(other);
-}
-
-TEST(memory_dir_takes_an_absolute_barec_memory_dir_exactly) {
-    char *home = t_path("other-home"), *abs = t_path("elsewhere/memory"), *def = path_join(home, "memory");
-    setenv("BAREC_HOME", home, 1);
-    setenv("BAREC_MEMORY_DIR", abs, 1);
-    char *d = memory_dir();
-    EXPECT_STR_EQ(d, abs);                              /* BAREC_HOME does not override it */
-    free(d);
-    setenv("BAREC_MEMORY_DIR", "relative/dir", 1);
-    d = memory_dir();
-    EXPECT_STR_EQ(d, def);                              /* a relative value counts as unset */
-    free(d);
-    setenv("BAREC_MEMORY_DIR", "", 1);
-    d = memory_dir();
-    EXPECT_STR_EQ(d, def);                              /* an empty value counts as unset */
-    free(d);
-    free(def);
-    free(abs);
-    free(home);
-}
-
-TEST(barec_memory_dir_loads_the_index_from_there_and_nothing_else_moves) {
-    char *mem = t_path("elsewhere/memory");
-    write_at(mem, "MEMORY.md", "- [Tabs](tabs.md): from the override\n");
-    write_at(t_home(), "memory/MEMORY.md", "- [Wrong](wrong.md): from the default\n");
-    write_at(t_home(), "SOUL.md", "Blunt, brief.\n");
-    write_at(t_home(), "AGENTS.md", "Always answer briefly.\n");
-    write_at(t_home(), "config.json", "{\"model\": \"from-config\"}");
-    char *mine = path_join(t_home(), "skills");
-    skill(mine, "notes", "description: \"Keep notes\"");
-    fake_chat *srv = FAKE("{'content': 'ok'}");
-    char *m = fmt("BAREC_MEMORY_DIR=%s", mem);
-    t_opts opts = {.env = (const char *const[]){m, NULL}};
-    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
-    const char *first = first_message(srv, 0);
-    char *tag = fmt("<memory path=\"%s/MEMORY.md\">\n- [Tabs](tabs.md): from the override\n</memory>", mem);
-    EXPECT_CONTAINS(first, tag);
-    EXPECT_LACKS(first, "from the default");
-    char *soul = fmt("<persona path=\"%s/SOUL.md\">", t_home());
-    char *agents = fmt("<user_instructions path=\"%s/AGENTS.md\">", t_home());
-    char *note = fmt("- notes: Keep notes (%s/skills/notes/SKILL.md)", t_home());
-    EXPECT_CONTAINS(first, soul);                       /* the config folder stays put */
-    EXPECT_CONTAINS(first, agents);
-    EXPECT_CONTAINS(first, note);                       /* and so do its skills */
-    EXPECT_STR_EQ(jstr(fake_request(srv, 0), "model"), "from-config");   /* and its config.json is read */
-    char *d = t_last_session();
-    REQUIRE(d);                                         /* sessions stay under the state folder */
-    free(d);
-    free(tag);
-    free(soul);
-    free(agents);
-    free(note);
-    free(mine);
-    free(m);
-    fake_stop(srv);
-}
-
-TEST(barec_memory_dir_works_alongside_barec_home) {
-    char *home = t_path("portable"), *mem = t_path("elsewhere/memory");
-    write_at(mem, "MEMORY.md", "- [Tabs](tabs.md): from the override\n");
-    write_at(home, "memory/MEMORY.md", "- [Wrong](wrong.md): from BAREC_HOME\n");
-    write_at(home, "SOUL.md", "Blunt, brief.\n");
-    fake_chat *srv = FAKE("{'content': 'ok'}");
-    char *h = fmt("BAREC_HOME=%s", home), *m = fmt("BAREC_MEMORY_DIR=%s", mem);
-    t_opts opts = {.env = (const char *const[]){h, m, NULL}};
-    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
-    const char *first = first_message(srv, 0);
-    char *tag = fmt("<memory path=\"%s/MEMORY.md\">\n- [Tabs](tabs.md): from the override", mem);
-    EXPECT_CONTAINS(first, tag);
-    EXPECT_LACKS(first, "from BAREC_HOME");
-    char *soul = fmt("<persona path=\"%s/SOUL.md\">", home);
-    EXPECT_CONTAINS(first, soul);
-    char *sessions = fmt("%s/sessions", home), *names = t_names(sessions);
-    REQUIRE(*names && !strchr(names, ','));             /* the session landed under this BAREC_HOME */
-    char *transcript = fmt("%s/%s/transcript.json", sessions, names);
-    EXPECT(is_file(transcript));
-    char *wrong = fmt("%s/sessions", t_home());
-    EXPECT(!path_exists(wrong));
-    free(transcript);
-    free(wrong);
-    free(names);
-    free(sessions);
-    free(soul);
-    free(tag);
-    free(h);
-    free(m);
-    free(home);
-    free(mem);
-    fake_stop(srv);
-}
-
-TEST(barec_memory_dir_relative_or_empty_keeps_the_default) {
-    write_at(t_home(), "memory/MEMORY.md", "- [Tabs](tabs.md): from the default\n");
-    const char *values[] = {"relative/dir", ""};
-    for (size_t i = 0; i < 2; i++) {
-        fake_chat *srv = FAKE("{'content': 'ok'}");
-        char *m = fmt("BAREC_MEMORY_DIR=%s", values[i]);
-        t_opts opts = {.env = (const char *const[]){m, NULL}};
-        EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
-        char *tag = fmt("<memory path=\"%s/memory/MEMORY.md\">\n- [Tabs](tabs.md): from the default", t_home());
-        EXPECT_CONTAINS(first_message(srv, 0), tag);
-        free(tag);
-        free(m);
-        fake_stop(srv);
-    }
-}
-
-TEST(agents_file_defaults_to_the_config_folder) {
-    unsetenv("BAREC_AGENTS_FILE");
-    char *want = path_join(t_home(), "AGENTS.md"), *path = agents_file();
-    EXPECT_STR_EQ(path, want);
-    free(path);
-    free(want);
-    char *other = t_path("other-home");
-    setenv("BAREC_HOME", other, 1);
-    want = path_join(other, "AGENTS.md");
-    path = agents_file();
-    EXPECT_STR_EQ(path, want);                       /* the default follows config_dir() */
-    free(path);
-    free(want);
-    free(other);
-}
-
-TEST(barec_agents_file_loads_shared_instructions_in_any_folder) {
-    char *shared = t_path("shared"), *work = t_path("plain");
-    write_at(shared, "AGENTS.md", "Shared rules for every folder.\n");
-    write_at(t_home(), "AGENTS.md", "Wrong default rules.\n");
-    write_at(t_home(), "memory/MEMORY.md", "- [Shared](shared.md): memory stays independent\n");
-    mkdir_p(work, 0755);
-    fake_chat *srv = FAKE("{'content': 'ok'}");
-    char *a = fmt("BAREC_AGENTS_FILE=%s/AGENTS.md", shared);
-    t_opts opts = {.cwd = work, .env = (const char *const[]){a, NULL}};
-    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
-    const char *first = first_message(srv, 0);
-    char *tag = fmt("<user_instructions path=\"%s/AGENTS.md\">\nShared rules for every folder.\n"
-                    "</user_instructions>", shared);
-    EXPECT_CONTAINS(first, tag);
-    EXPECT_LACKS(first, "Wrong default rules");
-    char *memory = fmt("<memory path=\"%s/memory/MEMORY.md\">", t_home());
-    EXPECT_CONTAINS(first, memory);                  /* only the global instructions move */
+/* ---- the vault ------------------------------------------------------------------------------------------------- */
+/* Everything a vault can hold, in dir, each naming who it is from. */
+static void fill_vault(const char *dir, const char *who) {
+    char *soul = fmt("Persona of %s.\n", who), *agents = fmt("Rules of %s.\n", who), *memory = fmt("- of %s\n", who);
+    char *skills = path_join(dir, "skills"), *front = fmt("description: \"Skill of %s\"", who);
+    write_at(dir, "SOUL.md", soul);
+    write_at(dir, "AGENTS.md", agents);
+    write_at(dir, "memory/MEMORY.md", memory);
+    skill(skills, "journal", front);
+    free(front);
+    free(skills);
     free(memory);
-    free(tag);
-    free(a);
-    fake_stop(srv);
+    free(agents);
+    free(soul);
 }
 
-TEST(barec_agents_file_relative_or_empty_keeps_the_default) {
-    char *shared = t_path("shared/AGENTS.md"), *def = path_join(t_home(), "AGENTS.md");
-    setenv("BAREC_AGENTS_FILE", shared, 1);
-    char *path = agents_file();
-    EXPECT_STR_EQ(path, shared);
-    free(path);
-    const char *values[] = {"relative/AGENTS.md", ""};
-    for (size_t i = 0; i < 2; i++) {
-        setenv("BAREC_AGENTS_FILE", values[i], 1);
-        path = agents_file();
-        EXPECT_STR_EQ(path, def);
-        free(path);
-    }
-    free(def);
-    free(shared);
+static void set_vault(const char *value) {
+    char *json = fmt("{\"model\": \"from-config\", \"vault\": \"%s\"}", value);
+    write_at(t_home(), "config.json", json);
+    free(json);
 }
 
-/* ---- global skills ------------------------------------------------------------------------------------------- */
-TEST(skills_dir_defaults_to_the_config_folder) {
-    unsetenv("BAREC_SKILLS_DIR");
-    char *want = path_join(t_home(), "skills"), *d = skills_dir();
-    EXPECT_STR_EQ(d, want);
+TEST(vault_dir_is_the_config_folder_when_none_is_set) {
+    char *d = vault_dir();                           /* isolate() sets BAREC_HOME to t_home() */
+    EXPECT_STR_EQ(d, t_home());
     free(d);
-    free(want);
-    char *other = t_path("other-home");
-    setenv("BAREC_HOME", other, 1);
-    want = path_join(other, "skills");
-    d = skills_dir();
-    EXPECT_STR_EQ(d, want);
+    write_at(t_home(), "config.json", "{\"vault\": null}");
+    d = vault_dir();
+    EXPECT_STR_EQ(d, t_home());
     free(d);
-    free(want);
-    free(other);
 }
 
-TEST(skills_dir_takes_only_a_nonempty_absolute_override) {
-    char *home = t_path("other-home"), *abs = t_path("elsewhere/skills"), *def = path_join(home, "skills");
-    setenv("BAREC_HOME", home, 1);
-    setenv("BAREC_SKILLS_DIR", abs, 1);
-    char *d = skills_dir();
-    EXPECT_STR_EQ(d, abs);
-    free(d);
-    const char *values[] = {"relative/skills", ""};
-    for (size_t i = 0; i < 2; i++) {
-        setenv("BAREC_SKILLS_DIR", values[i], 1);
-        d = skills_dir();
-        EXPECT_STR_EQ(d, def);
-        free(d);
-    }
-    free(def);
-    free(abs);
-    free(home);
-}
-
-TEST(barec_skills_dir_loads_global_skills_from_there_and_nothing_else_moves) {
-    char *shared = t_path("elsewhere/skills");
-    skill(shared, "journal", "description: \"Write in the journal\"");
-    char *mine = path_join(t_home(), "skills");
-    skill(mine, "wrong", "description: \"Wrong default skill\"");
-    write_at(t_home(), "SOUL.md", "Blunt, brief.\n");
-    write_at(t_home(), "AGENTS.md", "Always answer briefly.\n");
-    write_at(t_home(), "memory/MEMORY.md", "- [Tabs](tabs.md): memory stays independent\n");
-    write_at(t_home(), "config.json", "{\"model\": \"from-config\"}");
+TEST(vault_moves_what_is_written_for_every_session_and_nothing_else) {
+    char *vault = t_path("elsewhere/Vault");
+    fill_vault(vault, "the vault");
+    fill_vault(t_home(), "the config folder");
+    set_vault(vault);
     fake_chat *srv = FAKE("{'content': 'ok'}");
-    char *s = fmt("BAREC_SKILLS_DIR=%s", shared);
-    t_opts opts = {.env = (const char *const[]){s, NULL}};
-    EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+    EXPECT_EXIT(BAREC("-p", "go", "--api-base", fake_base(srv)), 0);
     const char *first = first_message(srv, 0);
-    char *note = fmt("- journal: Write in the journal (%s/journal/SKILL.md)", shared);
-    EXPECT_CONTAINS(first, note);
-    EXPECT_LACKS(first, "Wrong default skill");
-    char *soul = fmt("<persona path=\"%s/SOUL.md\">", t_home());
-    char *agents = fmt("<user_instructions path=\"%s/AGENTS.md\">", t_home());
-    char *memory = fmt("<memory path=\"%s/memory/MEMORY.md\">", t_home());
-    EXPECT_CONTAINS(first, soul);
-    EXPECT_CONTAINS(first, agents);
-    EXPECT_CONTAINS(first, memory);
+    char *want[] = {
+        fmt("<persona path=\"%s/SOUL.md\">\nPersona of the vault.\n</persona>", vault),
+        fmt("<user_instructions path=\"%s/AGENTS.md\">\nRules of the vault.\n</user_instructions>", vault),
+        fmt("<memory path=\"%s/memory/MEMORY.md\">\n- of the vault\n</memory>", vault),
+        fmt("- journal: Skill of the vault (%s/skills/journal/SKILL.md)", vault),
+    };
+    for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
+        EXPECT_CONTAINS(first, want[i]);
+        free(want[i]);
+    }
+    EXPECT_LACKS(first, "of the config folder");
     EXPECT_STR_EQ(jstr(fake_request(srv, 0), "model"), "from-config");
     char *d = t_last_session();
-    REQUIRE(d);
+    REQUIRE(d);                                      /* sessions stay in the state folder, */
+    EXPECT(!jobj(session_config(d), "vault"));       /* and do not carry the machine's vault with them */
+    char *sessions = path_join(vault, "sessions");
+    EXPECT(!path_exists(sessions));
+    free(sessions);
     free(d);
-    free(note);
-    free(soul);
-    free(agents);
-    free(memory);
-    free(mine);
-    free(s);
+    free(vault);
     fake_stop(srv);
 }
 
-TEST(barec_skills_dir_relative_or_empty_keeps_the_default) {
-    char *mine = path_join(t_home(), "skills");
-    skill(mine, "notes", "description: \"Keep notes\"");
-    const char *values[] = {"relative/skills", ""};
-    for (size_t i = 0; i < 2; i++) {
-        fake_chat *srv = FAKE("{'content': 'ok'}");
-        char *s = fmt("BAREC_SKILLS_DIR=%s", values[i]);
-        t_opts opts = {.env = (const char *const[]){s, NULL}};
-        EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
-        char *note = fmt("- notes: Keep notes (%s/notes/SKILL.md)", mine);
-        EXPECT_CONTAINS(first_message(srv, 0), note);
-        free(note);
-        free(s);
-        fake_stop(srv);
-    }
-    free(mine);
+TEST(vault_may_start_at_the_home_folder) {
+    char *home = t_path("me"), *vault = path_join(home, "Vault");
+    mkdir_p(vault, 0755);
+    setenv("HOME", home, 1);
+    set_vault("~/Vault");
+    char *d = vault_dir();
+    EXPECT_STR_EQ(d, vault);
+    free(d);
+    free(vault);
+    free(home);
 }
 
-TEST(barec_skills_dir_preserves_project_skill_precedence) {
-    char *repo = project(), *shared = t_path("elsewhere/skills");
-    skill(shared, "deploy", "description: \"Wrong global deploy\"");
-    skill(shared, "journal", "description: \"Write in the journal\"");
-    t_trust(repo, NULL);
+TEST(vault_that_cannot_be_used_stops_barec) {
+    char *file = t_path("a-file"), *gone = t_path("gone");
+    write_at(t_home(), "../a-file", "not a folder\n");
+    const char *missing[] = {gone, file}, *malformed[] = {"\"relative/Vault\"", "\"\"", "\"~other/Vault\"", "7"};
+    for (size_t i = 0; i < 2; i++) {
+        set_vault(missing[i]);
+        t_result r = BAREC("-p", "go", "--api-base", "http://127.0.0.1:1/v1");
+        EXPECT_EXIT(r, 1);
+        EXPECT_CONTAINS(r.err, missing[i]);
+        EXPECT_CONTAINS(r.err, "does not exist");
+    }
+    for (size_t i = 0; i < 4; i++) {
+        char *json = fmt("{\"vault\": %s}", malformed[i]);
+        write_at(t_home(), "config.json", json);
+        t_result r = BAREC("-p", "go", "--api-base", "http://127.0.0.1:1/v1");
+        EXPECT_EXIT(r, 1);
+        EXPECT_CONTAINS(r.err, "\"vault\" must be a folder's absolute path");
+        free(json);
+    }
+    EXPECT(!t_last_session());
+    free(gone);
+    free(file);
+}
+
+TEST(commands_are_told_the_vault) {
+    char *vault = t_path("elsewhere/Vault");
+    mkdir_p(vault, 0755);
+    const char *want[] = {t_home(), vault};
+    for (size_t i = 0; i < 2; i++) {
+        if (i) set_vault(vault);
+        fake_chat *srv = FAKE("{'tool_calls': [['bash', {'command': 'echo [$BAREC_VAULT]'}]]}",
+                              "{'content': 'ok'}");
+        t_opts opts = {.env = (const char *const[]){"BAREC_VAULT=/inherited", NULL}};
+        EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
+        char *said = fmt("[%s]", want[i]);
+        char *sent = json_dump(fake_request(srv, 1), 0);
+        EXPECT_CONTAINS(sent, said);
+        free(sent);
+        free(said);
+        fake_stop(srv);
+    }
+    free(vault);
+}
+
+TEST(a_project_skill_replaces_one_of_the_vault) {
+    char *repo = project(), *vault = t_path("elsewhere/Vault"), *skills = path_join(vault, "skills");
+    skill(skills, "deploy", "description: \"Wrong global deploy\"");
+    skill(skills, "journal", "description: \"Write in the journal\"");
+    char *more = fmt("{'vault': '%s'}", vault);
+    t_trust(repo, more);
+    free(more);
     fake_chat *srv = FAKE("{'content': 'ok'}");
-    char *s = fmt("BAREC_SKILLS_DIR=%s", shared);
-    t_opts opts = {.cwd = repo, .env = (const char *const[]){s, NULL}};
+    t_opts opts = {.cwd = repo};
     EXPECT_EXIT(BAREC_IN(&opts, "-p", "go", "--api-base", fake_base(srv)), 0);
     const char *first = first_message(srv, 0);
     char *project_skill = fmt("- deploy: Ship the thing to production (%s/.agents/skills/deploy/SKILL.md)", repo);
-    char *global_skill = fmt("- journal: Write in the journal (%s/journal/SKILL.md)", shared);
+    char *global_skill = fmt("- journal: Write in the journal (%s/journal/SKILL.md)", skills);
     EXPECT_CONTAINS(first, project_skill);
     EXPECT_CONTAINS(first, global_skill);
     EXPECT_LACKS(first, "Wrong global deploy");
     free(project_skill);
     free(global_skill);
-    free(s);
-    free(shared);
+    free(skills);
+    free(vault);
     free(repo);
     fake_stop(srv);
 }

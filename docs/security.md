@@ -15,7 +15,7 @@ boundary around barec, and inside it every decision is the model's.
   model still reads whatever files and command output it asks for, and a hostile file or web page can try to steer
   it (prompt injection); without a sandbox, a steered model can do anything a command can.
 - **Memory outlasts the session.** What the model writes to `MEMORY.md` in its memory folder (by default
-  `~/.config/barec/memory`, moved by `BAREC_MEMORY_DIR`) is in the first message of every later session, in every
+  `~/.config/barec/memory`, or in your vault) is in the first message of every later session, in every
   folder. A model steered by a hostile file can write instructions there that come back later. The `memory` skill
   tells it to keep only what you said or what it found out, and never secrets; read the folder now and then, and
   delete what you did not expect.

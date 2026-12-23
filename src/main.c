@@ -304,6 +304,13 @@ int main(int argc, char **argv) {
     }
     free(error);
     error = NULL;
+    if (vault_check(settings, &error) != 0) {
+        fprintf(stderr, "%s\n", error);
+        free(error);
+        cJSON_Delete(settings);
+        cJSON_Delete(overrides);
+        return EXIT_ERROR;
+    }
     DisplayConfig display;
     if (display_config_load(&display, settings, &error) != 0) {
         fprintf(stderr, "%s\n", error ? error : "invalid display settings");

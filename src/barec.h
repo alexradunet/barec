@@ -189,19 +189,16 @@ cJSON *http_get_json(const char *url, const char *bearer, double timeout_s, char
 double parse_retry_after(const char *value);                    /* whole seconds only; -1 when absent */
 
 /* ---- config.c -------------------------------------------------------------------------------------------------- */
-char *config_dir(void);   /* config.json, SOUL.md, AGENTS.md, skills/ */
+char *config_dir(void);   /* config.json, and what vault_dir() holds when no vault is set */
 char *state_dir(void);    /* sessions/, builtin-skills/ */
 char *sessions_dir(void);
-/* The model's memory (MEMORY.md and its files): $BAREC_MEMORY_DIR when set to a nonempty absolute path, else
-   config_dir()/memory; a relative or empty BAREC_MEMORY_DIR counts as unset. */
-char *memory_dir(void);
-/* The person's global instructions: $BAREC_AGENTS_FILE when set to an absolute path, else config_dir()/AGENTS.md. */
-char *agents_file(void);
-/* Global skills: $BAREC_SKILLS_DIR when set to an absolute path, else config_dir()/skills. */
-char *skills_dir(void);
 /* The person's config.json: {} when absent; NULL with *error set when it cannot be used. */
 cJSON *read_settings(char **error);
 cJSON *load_settings(void);
+/* What the person and the model write for every session: SOUL.md, AGENTS.md, memory/, skills/. The "vault" of
+   config.json, else config_dir(). vault_check says at startup whether it can be used: -1 with *error set if not. */
+char *vault_dir(void);
+int vault_check(const cJSON *settings, char **error);
 int save_setting(const char *key, cJSON *value, char **error);  /* takes value */
 
 /* THE color roles: each is a key of display.colors, a field of DisplayConfig and one of Palette. A new role is one row

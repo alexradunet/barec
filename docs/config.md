@@ -7,27 +7,22 @@ readable by your account only (mode 0700). Nothing is read from `~/.freehand`.
 | Path | Contents |
 |---|---|
 | config `config.json` | your settings: the defaults of new sessions, trusted folders |
-| config `SOUL.md` | the model's persona: voice and stance, given to it at the start of every session |
-| config `AGENTS.md` | your own instructions, given to the model at the start of every session (moved by `BAREC_AGENTS_FILE`) |
-| config `memory/` | the model's memory; index `MEMORY.md` in every first message (moved by `BAREC_MEMORY_DIR`) |
-| config `skills/` | your skills; moved by `BAREC_SKILLS_DIR` ([Skills](usage.md#skills)) |
+| vault `SOUL.md` | the model's persona: voice and stance, given to it at the start of every session |
+| vault `AGENTS.md` | your own instructions, given to the model at the start of every session |
+| vault `memory/` | the model's memory; index `MEMORY.md` in every first message |
+| vault `skills/` | your skills ([Skills](usage.md#skills)) |
 | state `sessions/` | one directory per session |
 | state `builtin-skills/` | the skills built into the binary, rewritten when they differ from its copy |
 
-`BAREC_SKILLS_DIR`, when set to a nonempty absolute path, moves the global skills folder alone to exactly that path; a
-relative or empty value counts as unset. It wins over `BAREC_HOME` for global skills only: `config.json`, `SOUL.md`,
-`AGENTS.md`, memory and sessions stay where they are. Project skills are unchanged and still require a trusted folder.
+The vault is the folder `vault` names in `config.json`: an absolute path, or one that starts with `~/`. Everything you and
+the model write for every session is in it, so it is one folder to sync, back up or put under version control; settings
+and sessions belong to the machine and stay out. Without `vault` it is the config folder. A vault that is not there stops
+barec, rather than starting a session without its memory and instructions. barec uses only the four names above: what
+else you keep in it is yours. Commands find its path in `BAREC_VAULT`.
 
 If `BAREC_HOME` is set, all of the above lives directly in that one folder instead (`$BAREC_HOME/config.json`,
-`$BAREC_HOME/sessions/`, ...) and the XDG variables are ignored. The tests, containers and benchmark runs use it.
-
-`BAREC_MEMORY_DIR`, when set to a nonempty absolute path, moves the memory folder alone to exactly that path; a
-relative or empty value counts as unset. It wins over `BAREC_HOME` for the memory folder only: `config.json`,
-`SOUL.md`, `AGENTS.md`, `skills/` and the sessions stay where they are.
-
-`BAREC_AGENTS_FILE`, when set to a nonempty absolute path, replaces the global `AGENTS.md` with exactly that file. A
-relative or empty value counts as unset. It changes no other file: project instructions still load only in trusted
-folders, and memory, skills and sessions stay where they are.
+`$BAREC_HOME/sessions/`, ...) and the XDG variables are ignored; a `vault` set there still counts. The tests, containers
+and benchmark runs use it.
 
 ## `config.json`
 
@@ -138,6 +133,8 @@ a two-second limit, and only when `model` is not set.
 
 ### Other keys
 
+- `vault` (a path; default: the config folder): where `SOUL.md`, `AGENTS.md`, `memory/` and `skills/` are (above). It is
+  read at every start and not copied into a session's `config.json`.
 - `projects` (`{"<path>": "trusted" | "untrusted"}`): your answers to "Do you trust the files in this folder?",
   that is whether its `AGENTS.md`, and project skills are used.
 
@@ -159,7 +156,8 @@ removes them from the transcript and tries again.
 barec has no sandbox: commands run with your account's permissions. See the [security model](security.md) and
 [Trust and permissions](usage.md#trust-and-permissions).
 
-A command gets barec's environment without the variable `api_key_env` names. To keep other variables from the
+A command gets barec's environment without the variable `api_key_env` names, and with `BAREC_VAULT`, the vault's path.
+To keep other variables from the
 model's commands, start barec without them (`env -u NAME barec`); that is the shell's job, not a setting.
 
 ## A session's own `config.json`
@@ -182,10 +180,7 @@ keys above it takes the following; they are not read from your config.json, so c
 |---|---|
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | where the config and state folders are, when they are absolute paths |
 | `BAREC_HOME` | one folder for config and state together, instead of the two XDG folders |
-| `BAREC_MEMORY_DIR` | the memory folder, when an absolute path (relative or empty: unset); default config `memory/` |
 | `BAREC_DISPLAY_DEFAULTS` | absolute path to a JSON display object, layered below user `display` |
-| `BAREC_AGENTS_FILE` | the global instructions file, when an absolute path (relative or empty: unset); default config `AGENTS.md` |
-| `BAREC_SKILLS_DIR` | global skills folder; absolute path only, else config `skills/` |
 | the variable named by `api_key_env` | the server's API key |
 | `VISUAL`, `EDITOR` | the editor `/edit` opens (`vi` without either) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY` | read by libcurl |
