@@ -12,7 +12,7 @@
 
 #include "../vendor/cJSON.h"
 
-#define BAREC_VERSION "0.2.0"
+#define BAREC_VERSION "0.3.0"
 
 /* ---- util.c ---------------------------------------------------------------------------------------------------- */
 typedef struct {

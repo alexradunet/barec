@@ -8,6 +8,15 @@ barec began as the C port of Freehand; the history of that program is in git.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+### Removed
+- `$BAREC_MEMORY_DIR`, `$BAREC_AGENTS_FILE` and `$BAREC_SKILLS_DIR`, which are now ignored: set `vault` instead.
+
+### Added
+- `vault` in `config.json`: one folder for `SOUL.md`, `AGENTS.md`, `memory/` and `skills/`. barec stops when it is set
+  and not there. Commands find its path in `$BAREC_VAULT`.
+
 ## [0.2.0] - 2026-12-22
 
 The first tagged release.
