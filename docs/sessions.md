@@ -1,7 +1,8 @@
 # Sessions on disk
 
-Each session is a directory under `$BAREC_HOME/sessions/` (`~/.local/state/barec/sessions/` by default), named
-`YYYYMMDD-HHMMSS-xxxxxx`. It holds:
+Each session is a directory named `YYYYMMDD-HHMMSS-xxxxxx`, under `<vault>/Sessions/<host>/` when a `vault` is set
+([below](#sessions-in-the-vault)), else under `$BAREC_HOME/sessions/` (`~/.local/state/barec/sessions/` by default).
+It holds:
 
 ```
 config.json         the settings this session runs with; the model's tool description mentions it
@@ -19,6 +20,45 @@ full text is. `log/transcript.last_good.json` is what is put back when the serve
 Nothing else is written there. The system prompt is the binary's, rebuilt each time a session opens. A new session,
 or a fork, is put together in a folder whose name starts with a dot and renamed into place once it is complete, so a
 listing never shows half a session; folders whose names start with a dot are not sessions.
+
+## Sessions in the vault
+
+With a `vault` in `config.json` ([Configuration](config.md)), each machine keeps its sessions in its own folder of the
+vault, `Sessions/<host>/`. `<host>` is the hostname up to its first dot, or `BAREC_HOST` when that is set (Android
+often calls itself `localhost`); a name with a `/` in it, or one that starts with `.`, stops barec at startup. The
+vault is meant to be synced between machines, and a machine writes only into its own folder: two machines never write
+the same file, so the sync never has a conflict to resolve.
+
+`barec sessions`, `/resume`, `-c` and `--resume ID` look in every machine's folder; another machine's session is
+listed with its name, `(desktop)`. Opening one does not open it there: barec copies it into this machine's folder
+and goes on in the copy, as `--fork` would but with the same title. The copy's `state.json` names the session it
+`continues`; as long as nothing was asked in the original since, the copy is listed in its place, and opening the
+original again opens the copy. When the original has gone on on its own machine, both are listed, and opening it
+makes a new copy from where it is now. As with a fork, the full outputs of earlier commands are not copied; the
+transcript points at the other machine's, which are there as far as the sync has brought them.
+
+Another machine's folder is only read: barec takes no lock there, as `flock` keeps apart only the processes of one
+machine, and never writes or deletes there; `barec sessions rm` refuses another machine's session. A session open on
+the desktop can still be copied on the laptop: each goes on in its own folder.
+
+What to keep out of the sync: folders whose names start with `.new-` (a session being put together), the `lock` files
+(they mean something only on the machine that holds them) and, if the vault should stay small, `log/outputs/` (the
+full output of every command, by far the largest part). For Syncthing, in the vault's `.stignore`:
+
+```
+.new-*
+lock
+**/log/outputs
+```
+
+Sessions a version without this kept in `~/.local/state/barec/sessions/` stay there and are not listed once a vault
+is set. To bring them along, move them into this machine's folder while no barec runs (their transcripts keep
+pointing at the old `log/outputs/`):
+
+```sh
+dest="$HOME/Vault/Sessions/${BAREC_HOST:-$(hostname -s)}"
+mkdir -p "$dest" && mv ~/.local/state/barec/sessions/* "$dest"/
+```
 
 ## What is kept, and what is not
 
@@ -56,7 +96,7 @@ Two more fields appear only for a moment:
 
 ## Locking
 
-A barec that opens a session takes an exclusive lock on its `lock` file and holds it until it leaves the session,
+A barec that opens a session of this machine takes an exclusive lock on its `lock` file and holds it until it leaves the session,
 including while it waits at the prompt. A second barec (an interactive one, `barec -p -c`, or `barec sessions rm`) is
 told the session is open elsewhere and exits with status 75; it changes nothing. A lock file that cannot be opened at
 all is an error (status 1) with the path and the cause, not a busy session. Listing sessions takes no lock.
@@ -65,6 +105,7 @@ all is an error (status 1) with the path and the cause, not a busy session. List
 a switch that fails leaves you where you were. A fork of the open session copies it while its lock is held.
 
 The lock is advisory (`flock`): it keeps barec processes apart, not you. You can read or edit any file of an open session.
+It works within one machine only; another machine's sessions are copied, never opened (above).
 
 ## Recovery
 
@@ -99,16 +140,17 @@ Folding again replaces the earlier summary along with the turns.
 
 ## Cleaning up
 
-`barec sessions rm ID` deletes one session (not while it is open). barec deletes nothing on its own; the folders are
-plain files, so `find` does the rest. Sessions whose folder has not changed for 30 days:
+`barec sessions rm ID` deletes one session of this machine (not while it is open). barec deletes nothing on its own;
+the folders are plain files, so `find` does the rest. Sessions whose folder has not changed for 30 days:
 
 ```sh
-state="${BAREC_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/barec}"
-find "$state/sessions" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
+sessions="${BAREC_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/barec}/sessions"
+# with a vault: sessions="$HOME/Vault/Sessions/${BAREC_HOST:-$(hostname -s)}"
+find "$sessions" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
 ```
 
 Only the full command outputs, which take the most room, keeping the conversations:
 
 ```sh
-find "$state/sessions" -path '*/log/outputs' -type d -mtime +30 -exec rm -rf {} +
+find "$sessions" -path '*/log/outputs' -type d -mtime +30 -exec rm -rf {} +
 ```

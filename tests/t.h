@@ -129,7 +129,7 @@ const char *t_closed_base(void);
 void t_stub(const char *dir, const char *name, const char *body);
 
 /* ---- what barec leaves behind ----------------------------------------------------------------------------------- */
-void t_sessions(strlist *out);      /* the session folders under $BAREC_HOME/sessions, sorted, as full paths */
+void t_sessions(strlist *out);      /* this machine's session folders (sessions_dir()), sorted, as full paths */
 char *t_last_session(void);         /* the newest of them (they sort by time), or NULL */
 char *t_names(const char *dir);     /* the names in dir, sorted, joined by ", " */
 cJSON *t_state(const char *session);   /* its state.json, or NULL */

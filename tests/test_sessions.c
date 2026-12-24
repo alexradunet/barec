@@ -2,6 +2,9 @@
    a first message is held to the recordings in tests/golden/context. */
 #include "t.h"
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static const char *first_message(fake_chat *srv, int k) {
@@ -131,13 +134,147 @@ TEST(vault_moves_what_is_written_for_every_session_and_nothing_else) {
     EXPECT_LACKS(first, "of the config folder");
     EXPECT_STR_EQ(jstr(fake_request(srv, 0), "model"), "from-config");
     char *d = t_last_session();
-    REQUIRE(d);                                      /* sessions stay in the state folder, */
-    EXPECT(!jobj(session_config(d), "vault"));       /* and do not carry the machine's vault with them */
-    char *sessions = path_join(vault, "sessions");
-    EXPECT(!path_exists(sessions));
+    REQUIRE(d);
+    EXPECT(!jobj(session_config(d), "vault"));       /* sessions do not carry the machine's vault with them */
+    char *sessions = path_join(t_home(), "sessions"), *names = t_names(sessions);
+    EXPECT_STR_EQ(names, "");                        /* they are in the vault (below), not the state folder */
+    free(names);
     free(sessions);
     free(d);
     free(vault);
+    fake_stop(srv);
+}
+
+/* ---- sessions in the vault: one folder per machine ------------------------------------------------------------ */
+/* A vault at <tmp>/Vault, and this process (and the barec it runs) on the machine called host. */
+static char *vault_on(const char *host) {
+    char *vault = t_path("Vault");
+    mkdir_p(vault, 0755);
+    set_vault(vault);
+    setenv("BAREC_HOST", host, 1);
+    return vault;
+}
+
+/* Every file under dir with its contents, to see that nothing there changed. */
+static char *snapshot(const char *dir) {
+    t_result r = RUN(NULL, "sh", "-c", "cd \"$0\" && find . -type f | sort | xargs -I{} sh -c 'echo {}; cat {}'", dir);
+    return r.out;
+}
+
+TEST(a_vault_keeps_each_machines_sessions_in_a_folder_of_its_own) {
+    char *vault = vault_on("laptop");
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    EXPECT_EXIT(BAREC("-p", "go", "--api-base", fake_base(srv)), 0);
+    char *d = t_last_session(), *want = fmt("%s/Sessions/laptop/", vault);
+    REQUIRE(d);
+    EXPECT(starts_with(d, want));
+    struct stat st;
+    char *own = path_dir(d);
+    EXPECT(stat(own, &st) == 0 && (st.st_mode & 077) == 0);
+    unsetenv("BAREC_HOST");                          /* else the hostname, up to its first dot */
+    char host[256] = "";
+    REQUIRE(gethostname(host, sizeof host - 1) == 0);
+    host[strcspn(host, ".")] = 0;
+    char *by_name = sessions_dir(), *named = fmt("%s/Sessions/%s", vault, host);
+    EXPECT_STR_EQ(by_name, named);
+    free(named);
+    free(by_name);
+    free(own);
+    free(want);
+    free(d);
+    free(vault);
+    fake_stop(srv);
+}
+
+TEST(a_host_name_that_cannot_name_a_folder_stops_barec) {
+    free(vault_on("laptop"));
+    static const char *const bad[] = {"a/b", ".hidden", ".."};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        setenv("BAREC_HOST", bad[i], 1);
+        t_result r = BAREC("-p", "go", "--api-base", "http://127.0.0.1:1/v1");
+        EXPECT_EXIT(r, 1);
+        EXPECT_CONTAINS(r.err, "BAREC_HOST");
+        EXPECT_CONTAINS(r.err, bad[i]);
+    }
+    unsetenv("BAREC_HOST");
+    write_at(t_home(), "config.json", "{}");         /* without a vault the name is not used */
+    setenv("BAREC_HOST", "a/b", 1);
+    EXPECT_EXIT(BAREC("sessions"), 0);
+}
+
+TEST(another_machines_session_is_listed_and_carried_on_in_a_copy_here) {
+    char *vault = vault_on("desktop");
+    fake_chat *srv = FAKE("{'content': 'on the desktop'}", "{'content': 'on the laptop'}", "{'content': 'again'}");
+    EXPECT_EXIT(BAREC("-p", "begun on the desktop", "--api-base", fake_base(srv)), 0);
+    char *there = t_last_session(), *lock = path_join(there, LOCK_FILE), *before = snapshot(there);
+    REQUIRE(there);
+    int fd = open(lock, O_RDWR);                     /* open on the desktop: a lock synced from there means nothing */
+    REQUIRE(fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0);
+    setenv("BAREC_HOST", "laptop", 1);
+    t_result listed = BAREC("sessions");
+    EXPECT_CONTAINS(listed.out, "begun on the desktop  (desktop)");
+    t_result go_on = BAREC("-p", "and on the laptop", "-c");
+    EXPECT_EXIT(go_on, 0);
+    char *here = t_last_session(), *mine = fmt("%s/Sessions/laptop/", vault);
+    REQUIRE(here);
+    EXPECT(starts_with(here, mine));
+    char *error = NULL;
+    cJSON *state = state_load(here, &error);
+    REQUIRE(state);
+    EXPECT_STR_EQ(jstr(state, "continues"), path_base(there));
+    EXPECT(!jget_truthy(state, "title") || !strstr(jstr(state, "title"), "(branch)"));
+    EXPECT_CONTAINS(t_dump(fake_request(srv, 1)), "begun on the desktop");
+    char *after = snapshot(there);
+    EXPECT_STR_EQ(after, before);                    /* nothing written there, not even a lock taken */
+    /* the copy is where the conversation is now: listed in place of the desktop's, and continued again */
+    listed = BAREC("sessions");
+    EXPECT_LACKS(listed.out, "(desktop)");
+    EXPECT_CONTAINS(listed.out, path_base(here));
+    EXPECT_EXIT(BAREC("-p", "once more", "--resume", path_base(there)), 0);
+    strlist all = {0};
+    t_sessions(&all);
+    EXPECT_INT_EQ(all.n, 1);
+    EXPECT_CONTAINS(t_dump(fake_request(srv, 2)), "and on the laptop");
+    sl_free(&all);
+    cJSON_Delete(state);
+    flock(fd, LOCK_UN);
+    close(fd);
+    fake_stop(srv);
+}
+
+TEST(a_session_written_to_on_its_own_machine_since_its_copy_is_copied_again) {
+    char *vault = vault_on("desktop");
+    fake_chat *srv = FAKE("{'content': 'one'}", "{'content': 'two'}", "{'content': 'three'}", "{'content': 'four'}");
+    EXPECT_EXIT(BAREC("-p", "first", "--api-base", fake_base(srv)), 0);
+    char *there = t_last_session();
+    setenv("BAREC_HOST", "laptop", 1);
+    EXPECT_EXIT(BAREC("-p", "second", "-c"), 0);
+    setenv("BAREC_HOST", "desktop", 1);
+    EXPECT_EXIT(BAREC("-p", "third on the desktop", "--resume", path_base(there)), 0);
+    setenv("BAREC_HOST", "laptop", 1);
+    t_result listed = BAREC("sessions");
+    EXPECT_CONTAINS(listed.out, "(desktop)");
+    EXPECT_EXIT(BAREC("-p", "fourth", "-c"), 0);
+    strlist all = {0};
+    t_sessions(&all);
+    EXPECT_INT_EQ(all.n, 2);
+    EXPECT_CONTAINS(t_dump(fake_request(srv, 3)), "third on the desktop");
+    sl_free(&all);
+    free(there);
+    free(vault);
+    fake_stop(srv);
+}
+
+TEST(another_machines_session_is_not_deleted_from_here) {
+    free(vault_on("desktop"));
+    fake_chat *srv = FAKE("{'content': 'ok'}");
+    EXPECT_EXIT(BAREC("-p", "go", "--api-base", fake_base(srv)), 0);
+    char *there = t_last_session();
+    setenv("BAREC_HOST", "laptop", 1);
+    t_result r = BAREC("sessions", "rm", path_base(there), "-y");
+    EXPECT_EXIT(r, 1);
+    EXPECT_CONTAINS(r.err, "is desktop's: delete it there");
+    EXPECT(is_dir(there));
     fake_stop(srv);
 }
 

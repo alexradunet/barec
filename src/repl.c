@@ -496,6 +496,28 @@ static void cmd_edit(Repl *r, const char *arg) {
     free(path);
 }
 
+/* "  (desktop)" after a session of another machine's folder; "" for this machine's. */
+static char *host_tag(const SessionInfo *s) {
+    if (!*s->host) return xstrdup("");
+    char *clean = strip_controls(s->host), *out = fmt("  (%s)", clean);    /* a folder synced from anywhere */
+    free(clean);
+    return out;
+}
+
+/* Another machine's session is carried on in a copy of this machine's: its folder is that machine's alone. Takes
+   pick; what to open, or NULL after saying why there is nothing. */
+static char *here_to_open(Repl *r, char *pick) {
+    if (!session_foreign(pick)) return pick;
+    char *error = NULL;
+    int code = 0;
+    char *copy = session_adopt(pick, &error, &code);
+    if (!copy) say(r, "/resume failed: %s", error);
+    else dim(r, "%s is another machine's: going on in this machine's copy, %s", path_base(pick), path_base(copy));
+    free(error);
+    free(pick);
+    return copy;
+}
+
 static void cmd_resume(Repl *r, const char *arg) {
     size_t n = 0;
     SessionInfo *rows = session_list(r->cwd, true, &n);
@@ -515,14 +537,15 @@ static void cmd_resume(Repl *r, const char *arg) {
             struct tm tm = {0};
             localtime_r(&t, &tm);
             strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
-            char *title = utf8_clip(*rows[i].title ? rows[i].title : "(untitled)", 60);
-            say(r, "%3zu  %s  %s%s", i + 1, when, title, !strcmp(rows[i].path, r->dir) ? "  (this one)" : "");
+            char *title = utf8_clip(*rows[i].title ? rows[i].title : "(untitled)", 60), *host = host_tag(&rows[i]);
+            say(r, "%3zu  %s  %s%s%s", i + 1, when, title, host, !strcmp(rows[i].path, r->dir) ? "  (this one)" : "");
+            free(host);
             free(title);
         }
         dim(r, "/resume N switches to one");
     }
     session_list_free(rows, n);
-    if (!pick) return;
+    if (!pick || !(pick = here_to_open(r, pick))) return;
     if (!strcmp(pick, r->dir)) {
         say(r, "That is this session.");
         free(pick);
@@ -715,12 +738,14 @@ static int run_interactive_inner(const char *cwd, const char *first, cJSON *over
     char *d;
     if (session_pick(cwd, true, cont, resume, "", &d)) return EXIT_USAGE;
     bool resumed = d != NULL;
-    if (d && fork) {                /* --fork: go on in a copy; the session picked stays as it was */
+    if (d && (fork || session_foreign(d))) {        /* go on in a copy; the session picked stays as it was */
         char *error = NULL;
         int code = 0;
-        char *copy = session_fork(d, -1, &error, &code);
-        if (copy) fprintf(stderr, "Forked %s into %s.\n", path_base(d), path_base(copy));
-        else fprintf(stderr, "Could not fork session %s: %s.\n", path_base(d), error);
+        char *copy = fork ? session_fork(d, -1, &error, &code) : session_adopt(d, &error, &code);
+        if (copy && fork) fprintf(stderr, "Forked %s into %s.\n", path_base(d), path_base(copy));
+        else if (copy) fprintf(stderr, "%s is another machine's: going on in this machine's copy, %s.\n", path_base(d),
+                               path_base(copy));
+        else fprintf(stderr, "Could not %s session %s: %s.\n", fork ? "fork" : "copy", path_base(d), error);
         free(error);
         free(d);
         d = copy;

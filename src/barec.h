@@ -191,7 +191,9 @@ double parse_retry_after(const char *value);                    /* whole seconds
 /* ---- config.c -------------------------------------------------------------------------------------------------- */
 char *config_dir(void);   /* config.json, and what vault_dir() holds when no vault is set */
 char *state_dir(void);    /* sessions/, builtin-skills/ */
-char *sessions_dir(void);
+char *sessions_dir(void);  /* this machine's sessions: <vault>/Sessions/<host>/, else <state>/sessions/ */
+char *sessions_root(void); /* <vault>/Sessions/, every machine's folder of sessions; NULL without a vault */
+char *host_name(char **error);  /* $BAREC_HOST, else the short hostname; NULL (and *error) when no folder can have it */
 /* The person's config.json: {} when absent; NULL with *error set when it cannot be used. */
 cJSON *read_settings(char **error);
 cJSON *load_settings(void);
@@ -372,6 +374,7 @@ void call_result_free(CallResult *r);
 /* ---- session.c ------------------------------------------------------------------------------------------------- */
 typedef struct {
     char *id, *path, *cwd, *title, *created;
+    char *host;                     /* in a list: the machine whose folder it is in; "" for this one */
     bool interactive, has_project;
     long long turns, model_calls, input_tokens;
     double updated, asked;
@@ -393,6 +396,10 @@ cJSON *session_identity(const char *cwd, bool interactive, bool project);
 char *session_create(const char *cwd, bool interactive, const cJSON *overrides, bool project, char **error);
 /* A copy of dir as a new session; held is dir's lock when the caller holds it, else -1. NULL with *error, *code. */
 char *session_fork(const char *dir, int held, char **error, int *code);
+bool session_foreign(const char *dir);                          /* another machine's: this one only reads it */
+/* The session to open for dir: dir itself when it is this machine's; else this machine's copy that carries it on,
+   made now unless one is there already. NULL with *error, *code. */
+char *session_adopt(const char *dir, char **error, int *code);
 bool session_info(const char *dir, SessionInfo *out);
 void session_info_free(SessionInfo *s);
 /* Sessions with a turn, newest first. cwd NULL: every folder's. Returns a malloc'd array. */

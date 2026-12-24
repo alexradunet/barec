@@ -103,9 +103,12 @@ static int cli_sessions(int argc, char **argv, const cJSON *overrides) {
             strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
             /* a title is the first words of a message, which may hold anything */
             char *clean = strip_controls(*rows[i].title ? rows[i].title : "(untitled)"), *title = utf8_clip(clean, 60);
+            char *host = strip_controls(rows[i].host);  /* the folder of the machine it is from, synced from anywhere */
             free(clean);
-            printf("%s  %s  %4lld calls  %6.2fM in  %s%s%s\n", rows[i].id, when, rows[i].model_calls,
-                   (double)rows[i].input_tokens / 1e6, title, all ? "  " : "", all ? rows[i].cwd : "");
+            printf("%s  %s  %4lld calls  %6.2fM in  %s%s%s%s%s%s\n", rows[i].id, when, rows[i].model_calls,
+                   (double)rows[i].input_tokens / 1e6, title, *host ? "  (" : "", host, *host ? ")" : "",
+                   all ? "  " : "", all ? rows[i].cwd : "");
+            free(host);
             free(title);
         }
         if (!n) puts(all ? "No sessions yet." : "No sessions here yet.");
@@ -116,6 +119,15 @@ static int cli_sessions(int argc, char **argv, const cJSON *overrides) {
     char *d = session_find(id);
     if (!d) {
         fprintf(stderr, "No single session matches '%s' (see `barec sessions`).\n", id);
+        return 1;
+    }
+    if (session_foreign(d)) {       /* the deletion would reach that machine, where the session may be open */
+        char *parent = path_dir(d), *host = strip_controls(path_base(parent));
+        fprintf(stderr, "Session %s is %s's: delete it there. This machine changes only its own sessions.\n",
+                path_base(d), host);
+        free(host);
+        free(parent);
+        free(d);
         return 1;
     }
     int rc = 0;

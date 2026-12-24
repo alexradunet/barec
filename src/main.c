@@ -143,12 +143,12 @@ static int run_print(const char *given, const char *cwd, cJSON *overrides, bool 
         free(task);
         return EXIT_USAGE;
     }
-    if (d && fork) {
+    if (d && (fork || session_foreign(d))) {        /* another machine's session goes on in a copy of this one's */
         char *error = NULL;
         int code = 0;
-        char *copy = session_fork(d, -1, &error, &code);
+        char *copy = fork ? session_fork(d, -1, &error, &code) : session_adopt(d, &error, &code);
         if (!copy) {                /* going on would quietly start a new session instead of the copy asked for */
-            fprintf(stderr, "Could not fork session %s: %s.\n", path_base(d), error);
+            fprintf(stderr, "Could not %s session %s: %s.\n", fork ? "fork" : "copy", path_base(d), error);
             free(error);
             free(d);
             free(task);

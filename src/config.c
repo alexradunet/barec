@@ -39,12 +39,6 @@ char *state_dir(void) {
     return path;
 }
 
-char *sessions_dir(void) {
-    char *home = state_dir(), *out = path_join(home, "sessions");
-    free(home);
-    return out;
-}
-
 static char *settings_path(void) {
     char *home = config_dir(), *out = path_join(home, "config.json");
     free(home);
@@ -129,19 +123,71 @@ static char *vault_setting(const cJSON *settings, char **error) {
     return NULL;
 }
 
+/* This machine's name for its folder of sessions in the vault: $BAREC_HOST, else the hostname up to its first dot
+   (Android's is often "localhost", hence the variable). NULL, with *error when error is not NULL, when it cannot name
+   a folder of its own. */
+char *host_name(char **error) {
+    const char *named = getenv("BAREC_HOST");
+    char buf[256] = "";
+    if (named && *named) {
+        if (snprintf(buf, sizeof buf, "%s", named) >= (int)sizeof buf) buf[0] = 0;     /* too long for a name */
+    } else if (gethostname(buf, sizeof buf - 1) == 0) {
+        buf[strcspn(buf, ".")] = 0;
+    }
+    if (*buf && !strchr(buf, '/') && *buf != '.') return xstrdup(buf);
+    if (error)
+        *error = named && *named
+                     ? fmt("BAREC_HOST \"%s\" cannot name a folder: it must not hold a \"/\", start with \".\" or be "
+                           "longer than 255 bytes.", named)
+                     : xstrdup("This machine's hostname cannot name its folder of sessions in the vault: set "
+                               "BAREC_HOST to a name for it.");
+    return NULL;
+}
+
 int vault_check(const cJSON *settings, char **error) {
-    char *wrong = NULL;
-    free(vault_setting(settings, &wrong));
+    char *wrong = NULL, *vault = vault_setting(settings, &wrong), *host = vault ? host_name(&wrong) : NULL;
+    free(vault);
+    free(host);
     if (!wrong) return 0;
     *error = wrong;
     return -1;
 }
 
-char *vault_dir(void) {
+/* The vault config.json names, or NULL. */
+static char *vault_named(void) {
     cJSON *settings = load_settings();
     char *path = vault_setting(settings, NULL);
     cJSON_Delete(settings);
+    return path;
+}
+
+char *vault_dir(void) {
+    char *path = vault_named();
     return path ? path : config_dir();
+}
+
+/* Sessions/ in the vault, which holds one folder per machine; NULL when no vault is set. */
+char *sessions_root(void) {
+    char *vault = vault_named(), *out = vault ? path_join(vault, "Sessions") : NULL;
+    free(vault);
+    return out;
+}
+
+/* This machine's sessions: its own folder of the vault's Sessions/, which only it writes, so that a synced vault
+   never has two machines writing one file; without a vault, the state folder's sessions/. */
+char *sessions_dir(void) {
+    char *root = sessions_root();
+    if (!root) {
+        char *home = state_dir(), *out = path_join(home, "sessions");
+        free(home);
+        return out;
+    }
+    char *host = host_name(NULL), *out = path_join(root, host ? host : "localhost");  /* main refused a bad name */
+    mkdir(root, 0700);          /* readable by this account only, like the state folder; a failure shows on writing */
+    mkdir(out, 0700);
+    free(host);
+    free(root);
+    return out;
 }
 
 /* A read-modify-write of config.json under its lock, so two barec processes saving at once both keep their change. */

@@ -1,6 +1,8 @@
 /* Sessions on disk, and the context the first message carries (environment, AGENTS.md, skills).
 
-   A session is a directory under the state folder (sessions/<id>/), see docs/sessions.md:
+   A session is a directory under the vault's Sessions/<host>/, or without a vault the state folder's sessions/, see
+   docs/sessions.md. A machine writes only into its own folder; another machine's sessions it lists, and carries on in
+   copies of its own. A session holds:
      lock              held by the one process that has the session open, for as long as it does
      config.json       its settings
      state.json        where it was left: identity, title, counters, status and the transcript's hash
@@ -289,10 +291,41 @@ static int copy_in(const char *dir, const char *tmp, const char *name, char **er
     return rc;
 }
 
-/* A new session holding dir's conversation, settings, counters and recovery copy, with an identity of its own and
-   "(branch)" in its title. The full outputs of earlier commands are not copied: the transcript keeps pointing at dir's.
-   held is dir's lock when the caller has it open, else -1 and it is taken here. NULL with *error and *code. */
-char *session_fork(const char *dir, int held, char **error, int *code) {
+/* Whether dir is another machine's session, in its folder of the vault's Sessions/: one this machine only reads. */
+bool session_foreign(const char *dir) {
+    char *parent = path_dir(dir), *own = sessions_dir();
+    bool foreign = strcmp(parent, own) != 0 && is_dir(dir);
+    free(parent);
+    free(own);
+    return foreign;
+}
+
+/* The state a copy of dir starts from: dir's, with an identity of its own. A branch is a conversation of its own,
+   "(branch)" in its title; otherwise the copy carries on another machine's session and says which. */
+static void copy_state(cJSON *state, const char *dir, bool branch) {
+    cJSON *own = session_identity(jstr(state, "cwd") ? jstr(state, "cwd") : "", false, false);
+    if (branch) cJSON_DeleteItemFromObjectCaseSensitive(state, "continues");
+    else jset_str(state, "continues", path_base(dir));          /* its folder's name, as lists and --resume know it */
+    jset(state, "session_id", cJSON_Duplicate(jobj(own, "session_id"), true));
+    jset(state, "created", cJSON_Duplicate(jobj(own, "created"), true));
+    cJSON_Delete(own);
+    jset_str(state, "status", "idle");
+    jset(state, "finish_summary", cJSON_CreateNull());
+    if (!branch) return;
+    const char *title = jget_truthy(state, "title") ? jstr(state, "title") : NULL;
+    char *first = title ? NULL : first_user_text(dir);
+    const char *base = title ? title : *first ? first : "Untitled";
+    char *named = ends_with(base, "(branch)") ? xstrdup(base) : fmt("%s (branch)", base);
+    jset_str(state, "title", named);
+    free(named);
+    free(first);
+}
+
+/* A new session in this machine's folder holding dir's conversation, settings, counters and recovery copy. The full
+   outputs of earlier commands are not copied: the transcript keeps pointing at dir's. held is dir's lock when the
+   caller has it open, else -1 and it is taken here; another machine's session is not locked, as a lock there would
+   keep out no one but this machine, and it is only read. NULL with *error and *code. */
+static char *copy_session(const char *dir, int held, bool branch, char **error, int *code) {
     *code = EXIT_ERROR;
     char *why = session_unsupported(dir);
     if (why) {
@@ -300,7 +333,7 @@ char *session_fork(const char *dir, int held, char **error, int *code) {
         return NULL;
     }
     int fd = held;
-    if (held < 0 && (*code = session_lock(dir, &fd, error)) != 0) return NULL;
+    if (held < 0 && !session_foreign(dir) && (*code = session_lock(dir, &fd, error)) != 0) return NULL;
     *code = EXIT_ERROR;
     cJSON *state = state_load(dir, error);
     char *sid = NULL, *tmp = NULL, *d = NULL;
@@ -315,19 +348,7 @@ char *session_fork(const char *dir, int held, char **error, int *code) {
         free(why);
     }
     if (state && !*error && (tmp = new_folder(&sid, error))) {
-        cJSON *own = session_identity(jstr(state, "cwd") ? jstr(state, "cwd") : "", false, false);
-        jset(state, "session_id", cJSON_Duplicate(jobj(own, "session_id"), true));
-        jset(state, "created", cJSON_Duplicate(jobj(own, "created"), true));
-        cJSON_Delete(own);
-        const char *title = jget_truthy(state, "title") ? jstr(state, "title") : NULL;
-        char *first = title ? NULL : first_user_text(dir);
-        const char *base = title ? title : *first ? first : "Untitled";
-        char *named = ends_with(base, "(branch)") ? xstrdup(base) : fmt("%s (branch)", base);
-        jset_str(state, "title", named);
-        jset_str(state, "status", "idle");
-        jset(state, "finish_summary", cJSON_CreateNull());
-        free(named);
-        free(first);
+        copy_state(state, dir, branch);
         if (copy_in(dir, tmp, "config.json", error) == 0 && (!raw || write_bytes(tmp, "transcript.json", raw, len,
                                                                                     error) == 0)
             && copy_in(dir, tmp, LAST_GOOD, error) == 0 && state_save(tmp, state, error) == 0)
@@ -343,6 +364,10 @@ char *session_fork(const char *dir, int held, char **error, int *code) {
     free(path);
     free(sid);
     return d;
+}
+
+char *session_fork(const char *dir, int held, char **error, int *code) {
+    return copy_session(dir, held, true, error, code);
 }
 
 /* ---- finding and listing --------------------------------------------------------------------------------------- */
@@ -397,6 +422,7 @@ static bool read_info(const char *dir, SessionInfo *out, bool titled) {
     }
     out->id = xstrdup(path_base(dir));
     out->path = xstrdup(dir);
+    out->host = xstrdup("");
     out->cwd = xstrdup(jstr(meta, "cwd") ? jstr(meta, "cwd") : "");
     out->created = xstrdup(jstr(meta, "created") ? jstr(meta, "created") : "");
     out->interactive = jget_truthy(meta, "interactive");
@@ -423,6 +449,7 @@ bool session_info(const char *dir, SessionInfo *out) {
 void session_info_free(SessionInfo *s) {
     free(s->id);
     free(s->path);
+    free(s->host);
     free(s->cwd);
     free(s->title);
     free(s->created);
@@ -435,31 +462,83 @@ static int newest_first(const void *a, const void *b) {
     return x < y ? 1 : x > y ? -1 : 0;
 }
 
-static SessionInfo *list_sessions(const char *cwd, bool interactive_only, size_t *n, bool titled) {
-    char *root = sessions_dir();
+/* The folders that hold sessions: this machine's first, then, in a vault, every other machine's. */
+static void session_folders(strlist *out) {
+    char *own = sessions_dir(), *root = sessions_root();
+    sl_add(out, own);
+    strlist hosts = {0};
+    if (root) list_dir(root, &hosts);
+    for (size_t i = 0; i < hosts.n; i++) {
+        char *d = path_join(root, hosts.v[i]);
+        if (hosts.v[i][0] != '.' && strcmp(d, own) != 0 && is_dir(d)) sl_take(out, d);
+        else free(d);
+    }
+    sl_free(&hosts);
+    free(own);
+    free(root);
+}
+
+typedef struct {
+    const char *cwd;                /* NULL: any folder's */
+    bool interactive_only, titled;
+    SessionInfo *v;
+    size_t n;
+} Found;
+
+/* Adds the sessions of one machine's folder (host "" for this machine's) that f asks for. */
+static void list_folder(const char *root, const char *host, Found *f) {
     strlist names = {0};
     list_dir(root, &names);
-    SessionInfo *list = xreallocarray(NULL, names.n + 1, sizeof *list);
-    *n = 0;
+    f->v = xreallocarray(f->v, f->n + names.n + 1, sizeof *f->v);
     for (size_t i = 0; i < names.n; i++) {
         if (names.v[i][0] == '.') continue;         /* one being made */
         char *d = path_join(root, names.v[i]);
         SessionInfo s;
         if (is_dir(d) && read_info(d, &s, false)) {
-            bool keep = s.turns > 0 && (!cwd || !strcmp(s.cwd, cwd)) && (s.interactive || !interactive_only);
-            if (keep && titled && !*s.title) {
+            bool keep = s.turns > 0 && (!f->cwd || !strcmp(s.cwd, f->cwd)) && (s.interactive || !f->interactive_only);
+            if (keep && f->titled && !*s.title) {
                 free(s.title);
                 s.title = first_user_text(d);
             }
-            if (keep) list[(*n)++] = s;
+            free(s.host);
+            s.host = xstrdup(host);
+            if (keep) f->v[f->n++] = s;
             else session_info_free(&s);
         }
         free(d);
     }
-    qsort(list, *n, sizeof *list, newest_first);
     sl_free(&names);
-    free(root);
-    return list;
+}
+
+/* Whether copy carries on orig, another machine's session, and orig has had no message since it was copied: then
+   the copy is where the conversation is, and orig need not be listed or copied again. */
+static bool carries_on(const SessionInfo *copy, const SessionInfo *orig) {
+    const char *from = jstr(copy->meta, "continues");
+    return from && !strcmp(from, orig->id) && copy->asked >= orig->asked;
+}
+
+/* Leaves out the sessions of other machines that a session listed carries on. */
+static void drop_carried_on(Found *f) {
+    size_t kept = 0;
+    for (size_t i = 0; i < f->n; i++) {
+        bool carried = false;
+        for (size_t j = 0; j < f->n && !carried && *f->v[i].host; j++) carried = carries_on(&f->v[j], &f->v[i]);
+        if (carried) session_info_free(&f->v[i]);
+        else f->v[kept++] = f->v[i];
+    }
+    f->n = kept;
+}
+
+static SessionInfo *list_sessions(const char *cwd, bool interactive_only, size_t *n, bool titled) {
+    Found f = {.cwd = cwd, .interactive_only = interactive_only, .titled = titled};
+    strlist folders = {0};
+    session_folders(&folders);
+    for (size_t i = 0; i < folders.n; i++) list_folder(folders.v[i], i ? path_base(folders.v[i]) : "", &f);
+    drop_carried_on(&f);
+    qsort(f.v, f.n, sizeof *f.v, newest_first);
+    sl_free(&folders);
+    *n = f.n;
+    return f.v ? f.v : xreallocarray(NULL, 1, sizeof *f.v);
 }
 
 SessionInfo *session_list(const char *cwd, bool interactive_only, size_t *n) {
@@ -497,28 +576,54 @@ int session_pick(const char *cwd, bool interactive_only, bool cont, const char *
 }
 
 char *session_find(const char *prefix) {
-    char *root = sessions_dir(), *found = NULL;
-    strlist names = {0};
-    list_dir(root, &names);
+    strlist folders = {0}, names = {0};
+    session_folders(&folders);
+    char *found = NULL;
     int matches = 0;
-    for (size_t i = 0; i < names.n; i++) {
-        if (names.v[i][0] == '.' || !starts_with(names.v[i], prefix)) continue;
-        char *d = path_join(root, names.v[i]);
-        if (is_dir(d)) {
-            matches++;
-            free(found);
-            found = d;
-        } else {
-            free(d);
+    for (size_t f = 0; f < folders.n; f++) {
+        list_dir(folders.v[f], &names);
+        for (size_t i = 0; i < names.n; i++) {
+            if (names.v[i][0] == '.' || !starts_with(names.v[i], prefix)) continue;
+            char *d = path_join(folders.v[f], names.v[i]);
+            if (is_dir(d)) {
+                matches++;
+                free(found);
+                found = d;
+            } else {
+                free(d);
+            }
         }
+        sl_free(&names);
     }
-    sl_free(&names);
-    free(root);
+    sl_free(&folders);
     if (matches != 1) {
         free(found);
         return NULL;
     }
     return found;
+}
+
+/* The session of this machine that carries on dir, another machine's, or NULL. */
+static char *carried_on_here(const char *dir) {
+    SessionInfo orig;
+    if (!read_info(dir, &orig, false)) return NULL;
+    char *own = sessions_dir(), *out = NULL;
+    Found f = {0};
+    list_folder(own, "", &f);
+    const SessionInfo *best = NULL;
+    for (size_t i = 0; i < f.n; i++)
+        if (carries_on(&f.v[i], &orig) && (!best || f.v[i].asked > best->asked)) best = &f.v[i];
+    if (best) out = xstrdup(best->path);
+    session_list_free(f.v, f.n);
+    session_info_free(&orig);
+    free(own);
+    return out;
+}
+
+char *session_adopt(const char *dir, char **error, int *code) {
+    if (!session_foreign(dir)) return xstrdup(dir);
+    char *here = carried_on_here(dir);
+    return here ? here : copy_session(dir, -1, false, error, code);
 }
 
 /* ---- context for the first message ----------------------------------------------------------------------------- */

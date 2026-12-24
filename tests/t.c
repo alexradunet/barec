@@ -635,7 +635,7 @@ void t_stub(const char *dir, const char *name, const char *body) {
 }
 
 void t_sessions(strlist *out) {
-    char *root = path_join(home_folder, "sessions");
+    char *root = sessions_dir();
     strlist names = {0};
     list_dir(root, &names);
     for (size_t i = 0; i < names.n; i++) {
