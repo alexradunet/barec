@@ -35,20 +35,22 @@ and goes on in the copy, as `--fork` would but with the same title. The copy's `
 `continues`; as long as nothing was asked in the original since, the copy is listed in its place, and opening the
 original again opens the copy. When the original has gone on on its own machine, both are listed, and opening it
 makes a new copy from where it is now. As with a fork, the full outputs of earlier commands are not copied; the
-transcript points at the other machine's, which are there as far as the sync has brought them.
+transcript points at the other machine's, which are there only if the sync brings them (below).
 
 Another machine's folder is only read: barec takes no lock there, as `flock` keeps apart only the processes of one
 machine, and never writes or deletes there; `barec sessions rm` refuses another machine's session. A session open on
 the desktop can still be copied on the laptop: each goes on in its own folder.
 
-What to keep out of the sync: folders whose names start with `.new-` (a session being put together), the `lock` files
-(they mean something only on the machine that holds them) and, if the vault should stay small, `log/outputs/` (the
-full output of every command, by far the largest part). For Syncthing, in the vault's `.stignore`:
+What to keep out of the sync, whatever does it: folders whose names start with `.new-` (a session being put
+together), the `lock` files (they mean something only on the machine that holds them) and `log/outputs/` (the full
+output of every command, by far the largest part; a sync that keeps history, like git, would keep all of it for good).
+A session carried on from another machine then loses only its pointers to those outputs, as a fork does. For a vault
+kept in git, in its `.gitignore`:
 
 ```
-.new-*
-lock
-**/log/outputs
+/Sessions/*/.new-*/
+/Sessions/*/*/lock
+/Sessions/*/*/log/outputs/
 ```
 
 Sessions a version without this kept in `~/.local/state/barec/sessions/` stay there and are not listed once a vault
