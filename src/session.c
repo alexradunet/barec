@@ -1,6 +1,6 @@
 /* Sessions on disk, and the context the first message carries (environment, AGENTS.md, skills).
 
-   A session is a directory under the vault's Sessions/<host>/, or without a vault the state folder's sessions/, see
+   A session is a directory under the vault's sessions/<host>/, or without a vault the state folder's sessions/, see
    docs/sessions.md. A machine writes only into its own folder; another machine's sessions it lists, and carries on in
    copies of its own. A session holds:
      lock              held by the one process that has the session open, for as long as it does
@@ -291,7 +291,7 @@ static int copy_in(const char *dir, const char *tmp, const char *name, char **er
     return rc;
 }
 
-/* Whether dir is another machine's session, in its folder of the vault's Sessions/: one this machine only reads. */
+/* Whether dir is another machine's session, in its folder of the vault's sessions/: one this machine only reads. */
 bool session_foreign(const char *dir) {
     char *parent = path_dir(dir), *own = sessions_dir();
     bool foreign = strcmp(parent, own) != 0 && is_dir(dir);

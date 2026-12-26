@@ -166,14 +166,14 @@ char *vault_dir(void) {
     return path ? path : config_dir();
 }
 
-/* Sessions/ in the vault, which holds one folder per machine; NULL when no vault is set. */
+/* sessions/ in the vault, which holds one folder per machine; NULL when no vault is set. */
 char *sessions_root(void) {
-    char *vault = vault_named(), *out = vault ? path_join(vault, "Sessions") : NULL;
+    char *vault = vault_named(), *out = vault ? path_join(vault, "sessions") : NULL;
     free(vault);
     return out;
 }
 
-/* This machine's sessions: its own folder of the vault's Sessions/, which only it writes, so that a synced vault
+/* This machine's sessions: its own folder of the vault's sessions/, which only it writes, so that a synced vault
    never has two machines writing one file; without a vault, the state folder's sessions/. */
 char *sessions_dir(void) {
     char *root = sessions_root();

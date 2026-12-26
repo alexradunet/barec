@@ -1,6 +1,6 @@
 # Sessions on disk
 
-Each session is a directory named `YYYYMMDD-HHMMSS-xxxxxx`, under `<vault>/Sessions/<host>/` when a `vault` is set
+Each session is a directory named `YYYYMMDD-HHMMSS-xxxxxx`, under `<vault>/sessions/<host>/` when a `vault` is set
 ([below](#sessions-in-the-vault)), else under `$BAREC_HOME/sessions/` (`~/.local/state/barec/sessions/` by default).
 It holds:
 
@@ -24,7 +24,7 @@ listing never shows half a session; folders whose names start with a dot are not
 ## Sessions in the vault
 
 With a `vault` in `config.json` ([Configuration](config.md)), each machine keeps its sessions in its own folder of the
-vault, `Sessions/<host>/`. `<host>` is the hostname up to its first dot, or `BAREC_HOST` when that is set (Android
+vault, `sessions/<host>/`. `<host>` is the hostname up to its first dot, or `BAREC_HOST` when that is set (Android
 often calls itself `localhost`); a name with a `/` in it, or one that starts with `.`, stops barec at startup. The
 vault is meant to be synced between machines, and a machine writes only into its own folder: two machines never write
 the same file, so the sync never has a conflict to resolve.
@@ -48,9 +48,9 @@ A session carried on from another machine then loses only its pointers to those 
 kept in git, in its `.gitignore`:
 
 ```
-/Sessions/*/.new-*/
-/Sessions/*/*/lock
-/Sessions/*/*/log/outputs/
+/sessions/*/.new-*/
+/sessions/*/*/lock
+/sessions/*/*/log/outputs/
 ```
 
 Sessions a version without this kept in `~/.local/state/barec/sessions/` stay there and are not listed once a vault
@@ -58,7 +58,7 @@ is set. To bring them along, move them into this machine's folder while no barec
 pointing at the old `log/outputs/`):
 
 ```sh
-dest="$HOME/Vault/Sessions/${BAREC_HOST:-$(hostname -s)}"
+dest="$HOME/Vault/sessions/${BAREC_HOST:-$(hostname -s)}"
 mkdir -p "$dest" && mv ~/.local/state/barec/sessions/* "$dest"/
 ```
 
@@ -147,7 +147,7 @@ the folders are plain files, so `find` does the rest. Sessions whose folder has 
 
 ```sh
 sessions="${BAREC_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/barec}/sessions"
-# with a vault: sessions="$HOME/Vault/Sessions/${BAREC_HOST:-$(hostname -s)}"
+# with a vault: sessions="$HOME/Vault/sessions/${BAREC_HOST:-$(hostname -s)}"
 find "$sessions" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
 ```
 

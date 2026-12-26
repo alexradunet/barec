@@ -11,12 +11,12 @@ readable by your account only (mode 0700). Nothing is read from `~/.freehand`.
 | vault `AGENTS.md` | your own instructions, given to the model at the start of every session |
 | vault `memory/` | the model's memory; index `MEMORY.md` in every first message |
 | vault `skills/` | your skills ([Skills](usage.md#skills)) |
-| vault `Sessions/<host>/` | one directory per session, in a folder per machine ([Sessions in the vault](sessions.md#sessions-in-the-vault)); without a vault, state `sessions/` |
+| vault `sessions/<host>/` | one directory per session, in a folder per machine ([Sessions in the vault](sessions.md#sessions-in-the-vault)); without a vault, state `sessions/` |
 | state `builtin-skills/` | the skills built into the binary, rewritten when they differ from its copy |
 
 The vault is the folder `vault` names in `config.json`: an absolute path, or one that starts with `~/`. Everything you and
 the model write for every session is in it, so it is one folder to sync, back up or put under version control; settings
-belong to the machine and stay out. The sessions go in it too, each machine's in a folder of its own, `Sessions/<host>/`,
+belong to the machine and stay out. The sessions go in it too, each machine's in a folder of its own, `sessions/<host>/`,
 so that every machine can list and carry on the others' sessions while only ever writing into its own folder. Without
 `vault` it is the config folder, and the sessions stay in the state folder. A vault that is not there stops
 barec, rather than starting a session without its memory and instructions. barec uses only the four names above: what
@@ -136,7 +136,7 @@ a two-second limit, and only when `model` is not set.
 ### Other keys
 
 - `vault` (a path; default: the config folder): where `SOUL.md`, `AGENTS.md`, `memory/`, `skills/` and, in
-  `Sessions/<host>/`, the sessions are (above). It is read at every start and not copied into a session's `config.json`.
+  `sessions/<host>/`, the sessions are (above). It is read at every start and not copied into a session's `config.json`.
 - `projects` (`{"<path>": "trusted" | "untrusted"}`): your answers to "Do you trust the files in this folder?",
   that is whether its `AGENTS.md`, and project skills are used.
 

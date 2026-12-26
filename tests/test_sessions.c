@@ -165,7 +165,7 @@ TEST(a_vault_keeps_each_machines_sessions_in_a_folder_of_its_own) {
     char *vault = vault_on("laptop");
     fake_chat *srv = FAKE("{'content': 'ok'}");
     EXPECT_EXIT(BAREC("-p", "go", "--api-base", fake_base(srv)), 0);
-    char *d = t_last_session(), *want = fmt("%s/Sessions/laptop/", vault);
+    char *d = t_last_session(), *want = fmt("%s/sessions/laptop/", vault);
     REQUIRE(d);
     EXPECT(starts_with(d, want));
     struct stat st;
@@ -175,7 +175,7 @@ TEST(a_vault_keeps_each_machines_sessions_in_a_folder_of_its_own) {
     char host[256] = "";
     REQUIRE(gethostname(host, sizeof host - 1) == 0);
     host[strcspn(host, ".")] = 0;
-    char *by_name = sessions_dir(), *named = fmt("%s/Sessions/%s", vault, host);
+    char *by_name = sessions_dir(), *named = fmt("%s/sessions/%s", vault, host);
     EXPECT_STR_EQ(by_name, named);
     free(named);
     free(by_name);
@@ -215,7 +215,7 @@ TEST(another_machines_session_is_listed_and_carried_on_in_a_copy_here) {
     EXPECT_CONTAINS(listed.out, "begun on the desktop  (desktop)");
     t_result go_on = BAREC("-p", "and on the laptop", "-c");
     EXPECT_EXIT(go_on, 0);
-    char *here = t_last_session(), *mine = fmt("%s/Sessions/laptop/", vault);
+    char *here = t_last_session(), *mine = fmt("%s/sessions/laptop/", vault);
     REQUIRE(here);
     EXPECT(starts_with(here, mine));
     char *error = NULL;

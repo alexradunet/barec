@@ -191,8 +191,8 @@ double parse_retry_after(const char *value);                    /* whole seconds
 /* ---- config.c -------------------------------------------------------------------------------------------------- */
 char *config_dir(void);   /* config.json, and what vault_dir() holds when no vault is set */
 char *state_dir(void);    /* sessions/, builtin-skills/ */
-char *sessions_dir(void);  /* this machine's sessions: <vault>/Sessions/<host>/, else <state>/sessions/ */
-char *sessions_root(void); /* <vault>/Sessions/, every machine's folder of sessions; NULL without a vault */
+char *sessions_dir(void);  /* this machine's sessions: <vault>/sessions/<host>/, else <state>/sessions/ */
+char *sessions_root(void); /* <vault>/sessions/, every machine's folder of sessions; NULL without a vault */
 char *host_name(char **error);  /* $BAREC_HOST, else the short hostname; NULL (and *error) when no folder can have it */
 /* The person's config.json: {} when absent; NULL with *error set when it cannot be used. */
 cJSON *read_settings(char **error);

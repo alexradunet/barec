@@ -286,7 +286,7 @@ See the [security model](security.md).
 
 `XDG_CONFIG_HOME` and `XDG_STATE_HOME` move the two folders; `BAREC_HOME` puts all of it in one folder;
 `vault` in `config.json` moves `SOUL.md`, `AGENTS.md`, `memory/` and `skills/` together, and the sessions to its
-`Sessions/<host>/` ([sessions in the vault](sessions.md#sessions-in-the-vault)). See [config.md](config.md). `barec sessions rm` deletes a session for good.
+`sessions/<host>/` ([sessions in the vault](sessions.md#sessions-in-the-vault)). See [config.md](config.md). `barec sessions rm` deletes a session for good.
 
 ## Left out
 
